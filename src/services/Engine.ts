@@ -86,12 +86,12 @@ class PortalEngine {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 4096, thinkingConfig: { thinkingBudget: 256 } },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
       }),
     });
     if (!res.ok) throw new Error("Google AI HTTP " + res.status);
     const data = await res.json();
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const text = (data.candidates?.[0]?.content?.parts?.filter((pt: any) => !pt.thought).pop()?.text || data.candidates?.[0]?.content?.parts?.slice(-1)[0]?.text || "").trim();
     if (!text) throw new Error("Google AI empty response");
     return text;
   }
