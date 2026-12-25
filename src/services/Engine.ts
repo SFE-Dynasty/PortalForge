@@ -136,17 +136,29 @@ class PortalEngine {
       const { openRouterKey, googleAiKey } = useStore.getState();
       let rawOutput = "";
 
-      if (openRouterKey && openRouterKey.trim().length > 10) {
+      if (googleAiKey && googleAiKey.trim().length > 10 && false) {
         try {
           rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
         } catch (err) {
           if (googleAiKey && googleAiKey.trim().length > 10) {
+        try {
+          rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
+        } catch {
+          if (openRouterKey && openRouterKey.trim().length > 10) rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
+        }
+      } else if (false) {
             rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
           } else {
             throw err;
           }
         }
       } else if (googleAiKey && googleAiKey.trim().length > 10) {
+        try {
+          rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
+        } catch {
+          if (openRouterKey && openRouterKey.trim().length > 10) rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
+        }
+      } else if (false) {
         rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
       } else {
         throw new Error("No valid API keys found. Open Settings and paste your OpenRouter or Google AI Studio key.");
