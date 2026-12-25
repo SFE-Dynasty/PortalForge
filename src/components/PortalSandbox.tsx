@@ -1,5 +1,6 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';
+import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
   content: string;
@@ -8,16 +9,36 @@ interface PortalSandboxProps {
 
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [currentHtml, setCurrentHtml] = useState(content);
 
   useEffect(() => {
-    const handleMessage = (event: MessageEvent) => {
+    setCurrentHtml(content);
+  }, [content]);
+
+  useEffect(() => {
+    const handleMessage = async (event: MessageEvent) => {
       if (event.data.type === 'RUNTIME_ERROR') {
-        onRuntimeError(event.data.error);
+        const error = event.data.error;
+        onRuntimeError(error);
+        
+        // Auto-repair loop: Send error and current code to Gemma 4
+        const repairPrompt = `The following HTML portal encountered a runtime error: "${error}". 
+        Please fix the code and return the complete, corrected HTML.
+        
+        Current Code:
+        ${currentHtml}`;
+        
+        try {
+          const fixedHtml = await engine.execute(repairPrompt);
+          setCurrentHtml(fixedHtml);
+        } catch (e) {
+          console.error('Repair failed', e);
+        }
       }
     };
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
-  }, [onRuntimeError]);
+  }, [onRuntimeError, currentHtml]);
 
   const sandboxDoc = `
     <!DOCTYPE html>
@@ -35,7 +56,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         </script>
       </head>
       <body class="bg-slate-950 text-slate-200 p-4">
-        ${content}
+        ${currentHtml}
       </body>
     </html>
   `;

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { Layout } from './components/Layout';
 import { Workbench } from './components/Workbench';
 import { PortalSandbox } from './components/PortalSandbox';
@@ -16,6 +16,26 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isVaultOpen, setIsVaultOpen] = useState(false);
 
+  useEffect(() => {
+    const handleStatusUpdate = (event: any) => {
+      const status = event.detail;
+      const stages: ('idle' | 'intent' | 'ux' | 'sentinel' | 'render')[] = ['intent', 'ux', 'sentinel', 'render'];
+      
+      if (status === 'idle') {
+        setPipelineStatus([]);
+        return;
+      }
+
+      const index = stages.indexOf(status);
+      if (index !== -1) {
+        setPipelineStatus(stages.slice(0, index + 1));
+      }
+    };
+
+    window.addEventListener('engine-status', handleStatusUpdate);
+    return () => window.removeEventListener('engine-status', handleStatusUpdate);
+  }, []);
+
   const runPipeline = useCallback(async (prompt: string) => {
     // Handle @filename tagging
     let processedPrompt = prompt;
@@ -31,18 +51,7 @@ export default function App() {
       }
     }
 
-    setPipelineStatus(['intent']);
     try {
-      // We simulate the pipeline stages for UI feedback
-      // In a real implementation, the Engine would emit events for each stage
-      setPipelineStatus(['intent', 'ux']);
-      await new Promise(r => setTimeout(r, 800));
-      
-      setPipelineStatus(['intent', 'ux', 'sentinel']);
-      await new Promise(r => setTimeout(r, 600));
-      
-      setPipelineStatus(['intent', 'ux', 'sentinel', 'render']);
-      
       const result = await engine.execute(processedPrompt);
       setOutput(result);
       setPayload({
@@ -53,8 +62,6 @@ export default function App() {
       });
     } catch (e: any) {
       console.error(e);
-    } finally {
-      setPipelineStatus([]);
     }
   }, []);
 
@@ -65,9 +72,8 @@ export default function App() {
 
   const handleRuntimeError = async (error: string) => {
     console.warn('Sandbox Error Detected:', error);
-    // Auto-patching: Feed the error back into the engine to get a fix
-    const patchPrompt = `The previous output caused a runtime error: ${error}. Please provide a corrected version of the code.`;
-    await runPipeline(patchPrompt);
+    // Auto-patching is now handled inside PortalSandbox.tsx for hot-swapping,
+    // but we can still log it or trigger a global pipeline run if needed.
   };
 
   return (

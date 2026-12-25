@@ -1,5 +1,9 @@
 import { openDB, IDBPDatabase } from 'idb';
 import { ModelRouter, ModelConfig } from './ModelRouter';
+import { Vault } from './Vault';
+import { useStore } from '../store/useStore';
+
+const vault = new Vault();
 
 interface SkillPackage {
   id: string;
@@ -29,10 +33,44 @@ export class Engine {
     });
   }
 
-  /**
-   * Universal First-Principles Pipeline
-   * [Intent Synthesis] -> [UX Harmonizer] -> [Pre-Flight Sentinel] -> [Live Render]
-   */
+  private async callLLM(prompt: string, context: any = {}): Promise<string> {
+    const modelConfig = await ModelRouter.route(prompt, context);
+    const state = useStore.getState();
+
+    if (modelConfig.provider === 'openrouter') {
+      const response = await fetch(modelConfig.endpoint, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${state.openRouterKey}`,
+          'Content-Type': 'application/json',
+          'HTTP-Referer': window.location.origin,
+        },
+        body: JSON.stringify({
+          model: modelConfig.id,
+          messages: [{ role: 'user', content: prompt }],
+          ...modelConfig.params,
+        }),
+      });
+      const data = await response.json();
+      return data.choices?.[0]?.message?.content || '';
+    } else if (modelConfig.provider === 'google') {
+      const response = await fetch(`${modelConfig.endpoint}?key=${state.googleAiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+        }),
+      });
+      const data = await response.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+    }
+    throw new Error('Unsupported model provider');
+  }
+
+  private updateStatus(status: string) {
+    window.dispatchEvent(new CustomEvent('engine-status', { detail: status }));
+  }
+
   public async execute(input: string, context: any = {}): Promise<string> {
     const state: PipelineState = {
       input,
@@ -43,56 +81,78 @@ export class Engine {
     };
 
     try {
-      // Stage 1: Intent Synthesis
-      // Deconstructs input into fundamental goals (First Principles)
+      this.updateStatus('intent');
       state.intent = await this.stageIntentSynthesis(state);
 
-      // Stage 2: UX Harmonizer
-      // Determines the optimal delivery format (JSON, Markdown, Component, etc.)
+      this.updateStatus('ux');
       state.uxPlan = await this.stageUXHarmonizer(state);
 
-      // Stage 3: Pre-Flight Sentinel
-      // Validates the plan against constraints and safety
+      this.updateStatus('sentinel');
       state.validation = await this.stagePreFlightSentinel(state);
 
       if (!state.validation.passed) {
         throw new Error(`Sentinel Block: ${state.validation.reason}`);
       }
 
-      // Stage 4: Live Render
-      // Final generation using the routed model
+      this.updateStatus('render');
       state.output = await this.stageLiveRender(state);
 
-      // Auto-save successful pattern as a Skill Package
       await this.autoSaveSkillPackage(state);
+      
+      // Also save to Vault as a file
+      await vault.uploadFile(new File([state.output], `portal_${Date.now()}.html`, { type: 'text/html' }));
 
       return state.output;
     } catch (error) {
       console.error('Pipeline Error:', error);
       return `Engine Error: ${error instanceof Error ? error.message : 'Unknown failure'}`;
+    } finally {
+      this.updateStatus('idle');
     }
   }
 
   private async stageIntentSynthesis(state: PipelineState): Promise<string> {
-    const model = await ModelRouter.route(state.input, { requiresDeepReasoning: true });
-    // Simulation of First-Principles decomposition
-    return `Synthesized Intent: Deconstruct [${state.input}] into atomic requirements.`;
+    const prompt = `Deconstruct the following user request into atomic first-principles requirements and goals. 
+    Input: ${state.input}`;
+    return this.callLLM(prompt, { requiresDeepReasoning: true });
   }
 
   private async stageUXHarmonizer(state: PipelineState): Promise<any> {
-    // Logic to determine if output should be a table, a list, or a code block
-    return { format: 'structured-markdown', layout: 'adaptive' };
+    const prompt = `Based on these requirements: ${state.intent}, determine the optimal interactive delivery format. 
+    Should this be a complex interactive portal, a data dashboard, or a conversational HTML card? 
+    Return a JSON object with { format: string, layout: string, components: string[] }.`;
+    const result = await this.callLLM(prompt);
+    try {
+      return JSON.parse(result.replace(/```json|```/g, ''));
+    } catch {
+      return { format: 'structured-markdown', layout: 'adaptive' };
+    }
   }
 
   private async stagePreFlightSentinel(state: PipelineState): Promise<{ passed: boolean; reason?: string }> {
-    // Safety and logic check
-    return { passed: true };
+    const prompt = `Validate this UX plan: ${JSON.stringify(state.uxPlan)} against safety, logic, and usability constraints. 
+    Return JSON { passed: boolean, reason: string }.`;
+    const result = await this.callLLM(prompt);
+    try {
+      return JSON.parse(result.replace(/```json|```/g, ''));
+    } catch {
+      return { passed: true };
+    }
   }
 
   private async stageLiveRender(state: PipelineState): Promise<string> {
-    const model = await ModelRouter.route(state.input, {});
-    // In a real implementation, this would be the actual API call to the routed model
-    return `[Rendered via ${model.id}] Result for: ${state.intent}`;
+    const prompt = `You are a world-class UX engineer. Create a self-contained, interactive HTML portal using Tailwind CSS.
+    Intent: ${state.intent}
+    UX Plan: ${JSON.stringify(state.uxPlan)}
+    
+    Requirements:
+    1. Output ONLY valid HTML. No markdown blocks, no explanations.
+    2. Include all CSS via Tailwind CDN and all JS within <script> tags.
+    3. If the intent is a greeting or simple query, create a beautiful, conversational HTML card.
+    4. Ensure it is fully responsive and visually stunning.
+    
+    HTML:`;
+    return this.callLLM(prompt);
   }
 
   private async autoSaveSkillPackage(state: PipelineState): Promise<void> {
