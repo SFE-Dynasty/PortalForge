@@ -86,6 +86,7 @@ class PortalEngine {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 4096, thinkingConfig: { thinkingBudget: 256 } },
       }),
     });
     if (!res.ok) throw new Error("Google AI HTTP " + res.status);
@@ -109,7 +110,7 @@ class PortalEngine {
         const oldSkills = await db.getAll("skills");
         for (const sk of oldSkills) {
           const migrated: MemoryTurn = { id: sk.id, chamberId: "Primary Chamber", timestamp: sk.timestamp || Date.now(), userPrompt: sk.promptTemplate, assistantHtml: sk.logicChain?.[0] || "" };
-          await db.put("chambers", migrated);
+          if (!input.startsWith("The following HTML portal encountered a runtime error")) await db.put("chambers", migrated);
         }
         turns = await db.getAll("chambers");
       }
@@ -127,7 +128,7 @@ class PortalEngine {
 
       const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock;
 
-      const isEvolution = /^(update|add|modify|change|enhance|fix|upgrade|connect|integrate|evolve|make)/i.test(input.trim()) && latestPortal.length > 50;
+      const isEvolution = /^(update|add|modify|change|enhance|fix|upgrade|connect|integrate|evolve|make)/i.test(input.trim()) && latestPortal.length > 50 && latestPortal.length < 18000;
       const contextualPrompt = (recentHistory ? "VERBATIM CONVERSATION MEMORY:\n" + recentHistory + "\n\n" : "") +
         (isEvolution
           ? "EXISTING LIVE PORTAL CODE TO EVOLVE IN PLACE:\n" + latestPortal + "\n\nUSER EVOLUTION REQUEST:\n" + input + "\n\nKeep all existing working mechanics intact and seamlessly integrate the requested upgrade."
@@ -136,32 +137,20 @@ class PortalEngine {
       const { openRouterKey, googleAiKey } = useStore.getState();
       let rawOutput = "";
 
-      if (googleAiKey && googleAiKey.trim().length > 10 && false) {
-        try {
-          rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
-        } catch (err) {
-          if (googleAiKey && googleAiKey.trim().length > 10) {
+      if (googleAiKey && googleAiKey.trim().length > 10) {
         try {
           rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
-        } catch {
-          if (openRouterKey && openRouterKey.trim().length > 10) rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
-        }
-      } else if (false) {
-            rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
+        } catch (err) {
+          if (openRouterKey && openRouterKey.trim().length > 10) {
+            rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
           } else {
             throw err;
           }
         }
-      } else if (googleAiKey && googleAiKey.trim().length > 10) {
-        try {
-          rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
-        } catch {
-          if (openRouterKey && openRouterKey.trim().length > 10) rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
-        }
-      } else if (false) {
-        rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
+      } else if (openRouterKey && openRouterKey.trim().length > 10) {
+        rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
       } else {
-        throw new Error("No valid API keys found. Open Settings and paste your OpenRouter or Google AI Studio key.");
+        throw new Error("No valid API keys found. Open Settings and paste your Google AI Studio or OpenRouter key.");
       }
 
       const cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
@@ -169,7 +158,7 @@ class PortalEngine {
 
       const id = "mem_" + Date.now();
       await db.put("skills", { id: "skill_" + Date.now(), name: input.slice(0, 32), promptTemplate: input, logicChain: [cleanHtml], successRate: 1.0, timestamp: Date.now() });
-      await db.put("chambers", { id, chamberId: "Primary Chamber", timestamp: Date.now(), userPrompt: input, assistantHtml: cleanHtml });
+      if (!input.startsWith("The following HTML portal encountered a runtime error")) await db.put("chambers", { id, chamberId: "Primary Chamber", timestamp: Date.now(), userPrompt: input, assistantHtml: cleanHtml });
 
       return cleanHtml;
     } catch (error: any) {
