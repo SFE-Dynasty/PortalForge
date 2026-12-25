@@ -13,11 +13,10 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [progressMsg, setProgressMsg] = useState("");
   useEffect(() => {
     const h = (e: any) => setProgressMsg(e.detail || "");
-    window.addEventListener("engine-progress", h);
     const r = (e: any) => { if (e.detail?.assistantHtml) setCurrentHtml(e.detail.assistantHtml); };
+    window.addEventListener("engine-progress", h);
     window.addEventListener("restore-portal", r);
-    return () => window.removeEventListener("engine-progress", h);
-      window.removeEventListener("restore-portal", r);
+    return () => { window.removeEventListener("engine-progress", h); window.removeEventListener("restore-portal", r); };
   }, []);
 
   useEffect(() => {
@@ -54,7 +53,6 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     <html>
       <head>
         <script src="https://cdn.tailwindcss.com"></script>
-        <style>body{font-family:system-ui,-apple-system,sans-serif;background:#080B12;color:#e2e8f0;margin:0;padding:24px}button{cursor:pointer;transition:all .2s}</style>
         <script>
           window.onerror = function(message, source, lineno, colno, error) {
             window.parent.postMessage({ 
@@ -64,6 +62,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             return true;
           };
         </script>
+        <style>body{font-family:system-ui,-apple-system,sans-serif;background:#080B12;color:#e2e8f0;margin:0;padding:24px}button{cursor:pointer;transition:all .2s}</style>
       </head>
       <body class="bg-slate-950 text-slate-200 p-4">
         ${currentHtml}
@@ -75,7 +74,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden">
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <span>Live Render Portal</span>
-        <button onClick={() => iframeRef.current?.reload()} className="hover:text-white transition-colors">
+        <button onClick={() => iframeRef.current && (iframeRef.current.srcdoc = sandboxDoc)} className="hover:text-white transition-colors">
           <RefreshCw size={14} />
         </button>
       </div>

@@ -35,7 +35,7 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
     recognition.onerror = () => setIsListening(false);
     recognition.onend = () => setIsListening(false);
 
-    window.voiceRecognition = recognition;
+    (window as any).voiceRecognition = recognition;
   }, [onTranscript]);
 
   const toggleListen = () => {

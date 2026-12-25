@@ -78,9 +78,15 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
     refreshAll();
   };
 
-  const restoreBuild = (turn: MemoryTurn) => {
-    window.dispatchEvent(new CustomEvent("restore-portal", { detail: turn }));
-    onClose();
+  const restoreBuild = async (turn: MemoryTurn) => {
+    if (turn.assistantHtml && turn.assistantHtml.trim().length > 20) {
+      window.dispatchEvent(new CustomEvent("restore-portal", { detail: turn }));
+      onClose();
+    } else {
+      onClose();
+      const html = await engine.execute(turn.userPrompt);
+      window.dispatchEvent(new CustomEvent("restore-portal", { detail: { ...turn, assistantHtml: html } }));
+    }
   };
 
   if (!isOpen) return null;
