@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -10,7 +10,9 @@ interface PortalSandboxProps {
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [currentHtml, setCurrentHtml] = useState(content);
+  const [chatReply, setChatReply] = useState<string | null>(null);
   const [progressMsg, setProgressMsg] = useState("");
+  
   useEffect(() => {
     const h = (e: any) => setProgressMsg(e.detail || "");
     const r = (e: any) => { if (e.detail?.assistantHtml) setCurrentHtml(e.detail.assistantHtml); };
@@ -20,7 +22,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   }, []);
 
   useEffect(() => {
-    setCurrentHtml(content);
+    if (content.startsWith('<!-- CHAT_REPLY -->')) {
+      setChatReply(content.replace('<!-- CHAT_REPLY -->', ''));
+    } else {
+      setCurrentHtml(content);
+      setChatReply(null);
+    }
   }, [content]);
 
   useEffect(() => {
@@ -71,7 +78,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   `;
 
   return (
-    <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden">
+    <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <span>Live Render Portal</span>
         <button onClick={() => iframeRef.current && (iframeRef.current.srcdoc = sandboxDoc)} className="hover:text-white transition-colors">
@@ -79,6 +86,19 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         </button>
       </div>
       <div className="flex-1 relative">
+        {chatReply && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-md px-4">
+            <div className="relative bg-slate-900/90 border border-indigo-500/50 backdrop-blur-xl p-4 rounded-2xl shadow-2xl animate-in fade-in slide-in-from-top-4 duration-300">
+              <button 
+                onClick={() => setChatReply(null)}
+                className="absolute top-2 right-2 text-slate-500 hover:text-white transition-colors"
+              >
+                <X size={16} />
+              </button>
+              <div dangerouslySetInnerHTML={{ __html: chatReply }} />
+            </div>
+          </div>
+        )}
         {progressMsg && (
           <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#080B12]/90 backdrop-blur-md">
             <div className="w-10 h-10 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>

@@ -33,6 +33,25 @@ class PortalEngine {
     }
   }
 
+  private getConversationalResponse(input: string): string {
+    const text = input.toLowerCase().trim();
+    let message = "Hello! I'm the PortalForge Engine. Ready to synthesize some high-craft UX? What are we building today?";
+    
+    if (/thanks|thank you/i.test(text)) {
+      message = "You're welcome! I'm glad the portal is working as intended. Let me know if you need any further evolutions.";
+    } else if (/how are you/i.test(text)) {
+      message = "Operating at peak efficiency. All systems nominal. Ready for your next architectural request!";
+    } else if (/hi|hello|hey|yo|sup/i.test(text)) {
+      message = "Hey there! I'm ready to forge. What's on your mind?";
+    }
+
+    return `<!-- CHAT_REPLY -->
+    <div class="flex flex-col gap-1">
+      <div class="text-[10px] font-bold uppercase tracking-widest text-indigo-400 opacity-70">System Response</div>
+      <div class="text-sm text-slate-200 leading-relaxed">${message}</div>
+    </div>`;
+  }
+
   private async streamFromOpenRouter(apiKey: string, systemPrompt: string, userPrompt: string): Promise<string> {
     const res = await fetch("https://" + "openrouter.ai" + "/api/v1/chat/completions", {
       method: "POST",
@@ -91,13 +110,24 @@ class PortalEngine {
     });
     if (!res.ok) throw new Error("Google AI HTTP " + res.status);
     const data = await res.json();
-    const text = (data.candidates?.[0]?.content?.parts?.filter((pt: any) => !pt.thought).pop()?.text || data.candidates?.[0]?.content?.parts?.slice(-1)[0]?.text || "").trim();
+    
+    const parts = data.candidates?.[0]?.content?.parts || [];
+    const nonThoughtParts = parts.filter((pt: any) => !pt.thought);
+    const text = (nonThoughtParts.length > 0 
+      ? nonThoughtParts[nonThoughtParts.length - 1].text 
+      : parts[parts.length - 1]?.text || "").trim();
+
     if (!text) throw new Error("Google AI empty response");
     return text;
   }
 
   public async execute(input: string): Promise<string> {
     try {
+      const trimmedInput = input.trim();
+      if (/^(hi|hello|hey|thanks|thank you|good morning|good evening|how are you|yo|sup)[!?.]*$/i.test(trimmedInput)) {
+        return this.getConversationalResponse(trimmedInput);
+      }
+
       this.updateStatus("intent", "Phase 1/4: Loading Verbatim Memory Chambers & DNA...");
       await new Promise((r) => setTimeout(r, 100));
       this.updateStatus("ux", "Phase 2/4: Harmonizing Glassmorphic 60fps UX...");
