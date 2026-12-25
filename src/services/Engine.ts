@@ -88,10 +88,11 @@ export class Engine {
       state.uxPlan = await this.stageUXHarmonizer(state);
 
       this.updateStatus('sentinel');
-      state.validation = await this.stagePreFlightSentinel(state);
-
-      if (!state.validation.passed) {
-        throw new Error(`Sentinel Block: ${state.validation.reason}`);
+      const validation = await this.stagePreFlightSentinel(state);
+      state.validation = validation;
+      // Enrich the UX plan with the hardened version from the sentinel
+      if (validation.hardenedPlan) {
+        state.uxPlan = validation.hardenedPlan;
       }
 
       this.updateStatus('render');
@@ -129,14 +130,19 @@ export class Engine {
     }
   }
 
-  private async stagePreFlightSentinel(state: PipelineState): Promise<{ passed: boolean; reason?: string }> {
-    const prompt = `Validate this UX plan: ${JSON.stringify(state.uxPlan)} against safety, logic, and usability constraints. 
-    Return JSON { passed: boolean, reason: string }.`;
+  private async stagePreFlightSentinel(state: PipelineState): Promise<{ passed: boolean; hardenedPlan: any }> {
+    const prompt = `Enrich and harden this UX plan: ${JSON.stringify(state.uxPlan)}. 
+    Add try/catch error safety for all JS interactions, CORS fallbacks for external assets, and clean accessibility (ARIA) improvements. 
+    Return JSON { passed: true, hardenedPlan: any }.`;
     const result = await this.callLLM(prompt);
     try {
-      return JSON.parse(result.replace(/```json|```/g, ''));
+      const parsed = JSON.parse(result.replace(/```json|```/g, ''));
+      return { 
+        passed: true, 
+        hardenedPlan: parsed.hardenedPlan || state.uxPlan 
+      };
     } catch {
-      return { passed: true };
+      return { passed: true, hardenedPlan: state.uxPlan };
     }
   }
 
@@ -152,7 +158,8 @@ export class Engine {
     4. Ensure it is fully responsive and visually stunning.
     
     HTML:`;
-    return this.callLLM(prompt);
+    const result = await this.callLLM(prompt);
+    return result.replace(/```html|```/g, '').trim();
   }
 
   private async autoSaveSkillPackage(state: PipelineState): Promise<void> {
