@@ -39,7 +39,7 @@ export const Layout: React.FC<LayoutProps> = ({
   return (
     <div className="flex h-screen w-full bg-slate-950 text-slate-200 overflow-hidden font-sans">
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col relative">
+      <div className="flex-1 w-full flex flex-col relative">
         {/* Header */}
         <header className="h-14 border-b border-slate-800 flex items-center justify-between px-4 bg-slate-900/50 backdrop-blur-md">
           <div className="flex items-center gap-4">

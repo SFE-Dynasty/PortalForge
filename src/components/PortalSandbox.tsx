@@ -62,7 +62,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   `;
 
   return (
-    <div className="h-full flex flex-col bg-slate-950">
+    <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden">
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <span>Live Render Portal</span>
         <button onClick={() => iframeRef.current?.reload()} className="hover:text-white transition-colors">

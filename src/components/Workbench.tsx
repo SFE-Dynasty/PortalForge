@@ -7,7 +7,7 @@ interface WorkbenchProps {
 
 export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
   return (
-    <div className="h-full flex flex-col bg-slate-900 border-r border-slate-800">
+    <div className="w-[380px] shrink-0 h-full flex flex-col bg-slate-900 border-r border-slate-800">
       <div className="h-10 flex items-center px-3 border-b border-slate-800 bg-slate-950 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <Terminal size={14} className="mr-2" />
         Payload Inspector
