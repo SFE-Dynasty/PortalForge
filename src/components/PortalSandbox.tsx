@@ -10,6 +10,15 @@ interface PortalSandboxProps {
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [currentHtml, setCurrentHtml] = useState(content);
+  const [progressMsg, setProgressMsg] = useState("");
+  useEffect(() => {
+    const h = (e: any) => setProgressMsg(e.detail || "");
+    window.addEventListener("engine-progress", h);
+    const r = (e: any) => { if (e.detail?.assistantHtml) setCurrentHtml(e.detail.assistantHtml); };
+    window.addEventListener("restore-portal", r);
+    return () => window.removeEventListener("engine-progress", h);
+      window.removeEventListener("restore-portal", r);
+  }, []);
 
   useEffect(() => {
     setCurrentHtml(content);
@@ -45,6 +54,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     <html>
       <head>
         <script src="https://cdn.tailwindcss.com"></script>
+        <style>body{font-family:system-ui,-apple-system,sans-serif;background:#080B12;color:#e2e8f0;margin:0;padding:24px}button{cursor:pointer;transition:all .2s}</style>
         <script>
           window.onerror = function(message, source, lineno, colno, error) {
             window.parent.postMessage({ 
@@ -70,6 +80,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         </button>
       </div>
       <div className="flex-1 relative">
+        {progressMsg && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#080B12]/90 backdrop-blur-md">
+            <div className="w-10 h-10 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>
+            <div className="text-indigo-300 font-mono text-sm animate-pulse">{progressMsg}</div>
+          </div>
+        )}
         <iframe 
           ref={iframeRef}
           srcDoc={sandboxDoc}

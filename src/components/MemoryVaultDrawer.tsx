@@ -1,17 +1,41 @@
-import React, { useState, useEffect } from 'react';
-import { X, FileText, Trash2, Plus } from 'lucide-react';
-import { vault, DNARule, VaultFile } from '../services/Vault';
+import React, { useState, useEffect } from "react";
+import { X, FileText, Trash2, Play, MessageSquare, ShieldCheck } from "lucide-react";
+import { vault, DNARule, VaultFile } from "../services/Vault";
+import { engine, MemoryTurn } from "../services/Engine";
 
 export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const [rules, setRules] = useState<DNARule[]>([]);
   const [files, setFiles] = useState<VaultFile[]>([]);
-  const [newRule, setNewRule] = useState({ trigger: '', constraint: '' });
+  const [turns, setTurns] = useState<MemoryTurn[]>([]);
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [newRule, setNewRule] = useState({ trigger: "", constraint: "" });
+
+  const refreshAll = async () => {
+    try { setRules(await vault.getDNARules()); } catch {}
+    try { setFiles(await vault.getFiles()); } catch {}
+    try {
+      const db = await engine.dbPromise;
+      let all: MemoryTurn[] = await db.getAll("chambers");
+      if (all.length === 0) {
+        const old = await db.getAll("skills");
+        const vFiles = await vault.getFiles();
+        for (const vf of vFiles) {
+          const htmlStr = (vf as any).content || (vf as any).text || (vf as any).data || ""; if (vf.name.endsWith(".html")) {
+            await db.put("chambers", { id: vf.id, chamberId: "Primary Chamber", timestamp: Date.now(), userPrompt: "PortalForge Trust & Asset Waterfall Simulator", assistantHtml: htmlStr });
+          }
+        }
+        for (const sk of old) {
+          const item: MemoryTurn = { id: sk.id, chamberId: "Primary Chamber", timestamp: sk.timestamp || Date.now(), userPrompt: sk.promptTemplate, assistantHtml: sk.logicChain?.[0] || "" };
+          await db.put("chambers", item);
+        }
+        all = await db.getAll("chambers");
+      }
+      setTurns(all.sort((a, b) => b.timestamp - a.timestamp));
+    } catch {}
+  };
 
   useEffect(() => {
-    if (isOpen) {
-      vault.getDNARules().then(setRules);
-      vault.getFiles().then(setFiles);
-    }
+    if (isOpen) refreshAll();
   }, [isOpen]);
 
   const addRule = async () => {
@@ -22,50 +46,142 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
       constraint: newRule.constraint,
       priority: 1,
     });
-    setNewRule({ trigger: '', constraint: '' });
-    const updated = await vault.getDNARules();
-    setRules(updated);
+    setNewRule({ trigger: "", constraint: "" });
+    refreshAll();
+  };
+
+  const deleteRule = async (id: string) => {
+    try {
+      const db = await (vault as any).dbPromise;
+      await db.delete("dna", id);
+      refreshAll();
+    } catch {}
+  };
+
+  const deleteFile = async (id: string) => {
+    try {
+      const db = await (vault as any).dbPromise;
+      await db.delete("files", id);
+      refreshAll();
+    } catch {}
+  };
+
+  const deleteTurn = async (id: string) => {
+    const db = await engine.dbPromise;
+    await db.delete("chambers", id);
+    refreshAll();
+  };
+
+  const clearAllChambers = async () => {
+    const db = await engine.dbPromise;
+    await db.clear("chambers");
+    refreshAll();
+  };
+
+  const restoreBuild = (turn: MemoryTurn) => {
+    window.dispatchEvent(new CustomEvent("restore-portal", { detail: turn }));
+    onClose();
   };
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
-      <div className="w-full max-w-md h-full bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col animate-in slide-in-from-right duration-300">
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm">
+      <div className="w-full max-w-lg h-full bg-slate-900 border-l border-slate-800 shadow-2xl flex flex-col">
         <div className="h-14 flex items-center justify-between px-4 border-b border-slate-800">
-          <h2 className="font-bold text-slate-200">Memory Vault</h2>
+          <div className="flex items-center gap-2">
+            <ShieldCheck size={18} className="text-indigo-400" />
+            <h2 className="font-bold text-slate-200">Permanent Memory Chambers</h2>
+          </div>
           <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400">
             <X size={20} />
           </button>
         </div>
 
         <div className="flex-1 overflow-auto p-4 space-y-6">
-          {/* DNA Rules Section */}
+          {/* Verbatim Memory Chambers */}
           <section>
             <div className="flex items-center justify-between mb-3">
-              <h3 className="text-xs font-bold uppercase text-slate-500 tracking-widest">DNA Rules</h3>
-              <Plus size={14} className="text-slate-500" />
+              <h3 className="text-xs font-bold uppercase text-indigo-400 tracking-widest flex items-center gap-1.5">
+                <MessageSquare size={13} /> Verbatim Chambers ({turns.length})
+              </h3>
+              {turns.length > 0 && (
+                <button onClick={clearAllChambers} className="text-[11px] text-red-400 hover:text-red-300 underline">
+                  Purge All Chambers
+                </button>
+              )}
             </div>
-            <div className="space-y-2 mb-4">
-              {rules.map(rule => (
-                <div key={rule.id} className="p-3 bg-slate-800 rounded-lg border border-slate-700 text-sm">
-                  <div className="font-bold text-indigo-400 mb-1">{rule.trigger}</div>
-                  <div className="text-slate-400">{rule.constraint}</div>
+            {turns.length === 0 ? (
+              <div className="p-4 rounded-lg bg-slate-950/60 border border-slate-800 text-xs text-slate-500 italic">
+                Every prompt and generated portal will be permanently archived word-for-word here.
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {turns.map((turn) => (
+                  <div key={turn.id} className="p-3 bg-slate-950 rounded-xl border border-slate-800 hover:border-indigo-500/40 transition-colors">
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        onClick={() => setExpandedId(expandedId === turn.id ? null : turn.id)}
+                        className="text-left flex-1"
+                      >
+                        <div className="text-[10px] font-mono text-slate-500 mb-1">
+                          {new Date(turn.timestamp).toLocaleString()} • {(turn.assistantHtml.length / 1024).toFixed(1)} KB
+                        </div>
+                        <div className={`text-xs text-slate-200 ${expandedId === turn.id ? "whitespace-pre-wrap" : "line-clamp-2"}`}>
+                          {turn.userPrompt}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => restoreBuild(turn)}
+                          title="Restore This Portal Build"
+                          className="p-1.5 bg-indigo-600/20 hover:bg-indigo-600 text-indigo-300 hover:text-white rounded-lg transition-colors"
+                        >
+                          <Play size={13} />
+                        </button>
+                        <button
+                          onClick={() => deleteTurn(turn.id)}
+                          title="Delete Memory Entry"
+                          className="p-1.5 hover:bg-red-950 text-slate-500 hover:text-red-400 rounded-lg transition-colors"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* DNA Rules Section */}
+          <section>
+            <h3 className="text-xs font-bold uppercase text-slate-500 tracking-widest mb-3">Pinned Core DNA Rules</h3>
+            <div className="space-y-2 mb-3">
+              {rules.map((rule) => (
+                <div key={rule.id} className="p-3 bg-slate-800/70 rounded-lg border border-slate-700 text-xs flex items-start justify-between gap-2">
+                  <div>
+                    <div className="font-bold text-indigo-400 mb-0.5">{rule.trigger}</div>
+                    <div className="text-slate-300">{rule.constraint}</div>
+                  </div>
+                  <button onClick={() => deleteRule(rule.id)} className="p-1 text-slate-500 hover:text-red-400">
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               ))}
             </div>
             <div className="grid grid-cols-2 gap-2">
-              <input 
-                placeholder="Trigger..." 
+              <input
+                placeholder="Trigger (e.g. All Portals)..."
                 className="bg-slate-950 border border-slate-700 p-2 rounded text-xs outline-none focus:border-indigo-500"
                 value={newRule.trigger}
-                onChange={e => setNewRule({...newRule, trigger: e.target.value})}
+                onChange={(e) => setNewRule({ ...newRule, trigger: e.target.value })}
               />
-              <input 
-                placeholder="Constraint..." 
+              <input
+                placeholder="Permanent Constraint..."
                 className="bg-slate-950 border border-slate-700 p-2 rounded text-xs outline-none focus:border-indigo-500"
                 value={newRule.constraint}
-                onChange={e => setNewRule({...newRule, constraint: e.target.value})}
+                onChange={(e) => setNewRule({ ...newRule, constraint: e.target.value })}
               />
               <button onClick={addRule} className="col-span-2 py-2 bg-indigo-600 rounded text-xs font-bold hover:bg-indigo-500 transition-colors">
                 Inject DNA Rule
@@ -75,15 +191,15 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
 
           {/* Files Section */}
           <section>
-            <h3 className="text-xs font-bold uppercase text-slate-500 tracking-widest mb-3">Knowledge Base</h3>
+            <h3 className="text-xs font-bold uppercase text-slate-500 tracking-widest mb-3">Knowledge Base Files</h3>
             <div className="grid grid-cols-1 gap-2">
-              {files.map(file => (
-                <div key={file.id} className="flex items-center justify-between p-3 bg-slate-800 rounded-lg border border-slate-700 group">
+              {files.map((file) => (
+                <div key={file.id} className="flex items-center justify-between p-3 bg-slate-800/70 rounded-lg border border-slate-700">
                   <div className="flex items-center gap-3 overflow-hidden">
-                    <FileText size={16} className="text-slate-500 shrink-0" />
-                    <span className="text-sm truncate text-slate-300">{file.name}</span>
+                    <FileText size={16} className="text-indigo-400 shrink-0" />
+                    <span className="text-xs truncate text-slate-200">{file.name}</span>
                   </div>
-                  <button className="opacity-0 group-hover:opacity-100 p-1 text-slate-500 hover:text-red-400 transition-all">
+                  <button onClick={() => deleteFile(file.id)} className="p-1 text-slate-500 hover:text-red-400">
                     <Trash2 size={14} />
                   </button>
                 </div>
