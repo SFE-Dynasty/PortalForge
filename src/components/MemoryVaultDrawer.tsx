@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { X, FileText, Trash2, Play, MessageSquare, ShieldCheck } from "lucide-react";
+import { X, FileText, Trash2, Play, MessageSquare, ShieldCheck, Download, Upload } from "lucide-react";
 import { vault, DNARule, VaultFile } from "../services/Vault";
 import { engine, MemoryTurn } from "../services/Engine";
 
@@ -89,6 +89,67 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
     }
   };
 
+  const exportBackup = async () => {
+    try {
+      const db = await engine.dbPromise;
+      const chambers = await db.getAll("chambers");
+      const dnaRules = await vault.getDNARules();
+      const apiKeys = {
+        openRouterKey: localStorage.getItem("openRouterKey"),
+        googleAiKey: localStorage.getItem("googleAiKey"),
+      };
+
+      const backup = JSON.stringify({ chambers, dnaRules, apiKeys }, null, 2);
+      const blob = new Blob([backup], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `portalforge-backup-${new Date().toISOString().split('T')[0]}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error("Export failed", err);
+      alert("Failed to export backup.");
+    }
+  };
+
+  const importBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      try {
+        const data = JSON.parse(event.target?.result as string);
+        
+        const db = await engine.dbPromise;
+        if (data.chambers && Array.isArray(data.chambers)) {
+          for (const chamber of data.chambers) {
+            await db.put("chambers", chamber);
+          }
+        }
+
+        if (data.dnaRules && Array.isArray(data.dnaRules)) {
+          for (const rule of data.dnaRules) {
+            await vault.saveDNARule(rule);
+          }
+        }
+
+        if (data.apiKeys) {
+          if (data.apiKeys.openRouterKey) localStorage.setItem("openRouterKey", data.apiKeys.openRouterKey);
+          if (data.apiKeys.googleAiKey) localStorage.setItem("googleAiKey", data.apiKeys.googleAiKey);
+        }
+
+        alert("Backup imported successfully!");
+        refreshAll();
+      } catch (err) {
+        console.error("Import failed", err);
+        alert("Failed to import backup: Invalid file format.");
+      }
+    };
+    reader.readAsText(file);
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -99,9 +160,21 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
             <ShieldCheck size={18} className="text-indigo-400" />
             <h2 className="font-bold text-slate-200">Permanent Memory Chambers</h2>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400">
-            <X size={20} />
-          </button>
+          <div className="flex items-center gap-2">
+            <button 
+              onClick={exportBackup} 
+              className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-slate-400 hover:text-indigo-400 hover:bg-slate-800 rounded transition-colors"
+            >
+              <Download size={12} /> Export Backup (.json)
+            </button>
+            <label className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-slate-400 hover:text-indigo-400 hover:bg-slate-800 rounded transition-colors cursor-pointer">
+              <Upload size={12} /> Import Backup (.json)
+              <input type="file" accept=".json" onChange={importBackup} className="hidden" />
+            </label>
+            <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 ml-2">
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
         <div className="flex-1 overflow-auto p-4 space-y-6">
