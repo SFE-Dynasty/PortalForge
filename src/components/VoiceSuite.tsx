@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Mic, MicOff, Volume2, VolumeX, Settings2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 
@@ -14,7 +14,31 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
   const [showPersona, setShowPersona] = useState(false);
   const [pitch, setPitch] = useState(1.1);
   const [rate, setRate] = useState(0.95);
+  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>('');
 
+  // useEffect 1: loading speechSynthesis voices with onvoiceschanged and fallback
+  useEffect(() => {
+    const updateVoices = () => {
+      const availableVoices = window.speechSynthesis.getVoices();
+      setVoices(availableVoices);
+      if (availableVoices.length > 0 && !selectedVoiceUri) {
+        setSelectedVoiceUri(availableVoices[0].voiceURI);
+      }
+    };
+
+    updateVoices();
+    window.speechSynthesis.onvoiceschanged = updateVoices;
+
+    const timer = setTimeout(updateVoices, 200);
+
+    return () => {
+      window.speechSynthesis.onvoiceschanged = null;
+      clearTimeout(timer);
+    };
+  }, [selectedVoiceUri]);
+
+  // useEffect 2: initializing webkitSpeechRecognition
   useEffect(() => {
     if (!('webkitSpeechRecognition' in window)) {
       console.warn('Speech recognition not supported in this browser.');
@@ -47,13 +71,20 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
     }
   };
 
-  const speak = (text: string) => {
+  const speak = useCallback((text: string) => {
     if (isMuted) return;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.pitch = pitch;
     utterance.rate = rate;
+    if (selectedVoiceUri) {
+      const foundVoice = voices.find(v => v.voiceURI === selectedVoiceUri);
+      if (foundVoice) {
+        utterance.voice = foundVoice;
+      }
+    }
     window.speechSynthesis.speak(utterance);
-  };
+    onSpeak(text);
+  }, [isMuted, pitch, rate, selectedVoiceUri, voices, onSpeak]);
 
   // Expose speak to window so App.tsx can call it if needed
   useEffect(() => {
@@ -63,11 +94,28 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
   return (
     <div className="fixed bottom-24 right-8 flex flex-col gap-2 items-end">
       {showPersona && (
-        <div className="mb-2 p-4 bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-64 animate-in slide-in-from-bottom-4 duration-300">
+        <div className="mb-2 p-4 bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-72 animate-in slide-in-from-bottom-4 duration-300">
           <h3 className="text-slate-300 text-xs font-bold uppercase tracking-tighter mb-4 flex items-center gap-2">
             <Settings2 size={14} /> Voice Persona
           </h3>
           <div className="space-y-4">
+            <div>
+              <div className="flex justify-between text-[10px] text-slate-500 mb-1">
+                <span>Voice</span>
+                <span>{voices.length} available</span>
+              </div>
+              <select
+                value={selectedVoiceUri}
+                onChange={(e) => setSelectedVoiceUri(e.target.value)}
+                className="w-full bg-slate-950 border border-slate-700 text-slate-200 text-xs rounded p-2 outline-none"
+              >
+                {voices.map((v) => (
+                  <option key={v.voiceURI} value={v.voiceURI}>
+                    {v.name} ({v.lang})
+                  </option>
+                ))}
+              </select>
+            </div>
             <div>
               <div className="flex justify-between text-[10px] text-slate-500 mb-1">
                 <span>Pitch</span>
