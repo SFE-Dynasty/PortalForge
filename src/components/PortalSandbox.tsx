@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { RefreshCw, X } from 'lucide-react';
 import { engine } from '../services/Engine';
 
@@ -12,7 +12,10 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [currentHtml, setCurrentHtml] = useState(content);
   const [chatReply, setChatReply] = useState<string | null>(null);
   const [forgingChars, setForgingChars] = useState<number | null>(null);
-  
+
+  // Keep track of final html vs streaming html
+  const [finalHtml, setFinalHtml] = useState(content);
+
   useEffect(() => {
     const handleStreamChunk = (e: any) => {
       const chunk = e.detail;
@@ -22,10 +25,17 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         } else {
           setForgingChars(chunk.length);
           setCurrentHtml(chunk);
+          // Send via postMessage to avoid reloading iframe
+          iframeRef.current?.contentWindow?.postMessage({ type: 'STREAM_HTML', html: chunk }, '*');
         }
       }
     };
-    const r = (e: any) => { if (e.detail?.assistantHtml) setCurrentHtml(e.detail.assistantHtml); };
+    const r = (e: any) => { 
+      if (e.detail?.assistantHtml) {
+        setCurrentHtml(e.detail.assistantHtml);
+        setFinalHtml(e.detail.assistantHtml);
+      }
+    };
     window.addEventListener("engine-stream-chunk", handleStreamChunk);
     window.addEventListener("restore-portal", r);
     return () => {
@@ -39,6 +49,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       setChatReply(content.replace('<!-- CHAT_REPLY -->', ''));
     } else {
       setCurrentHtml(content);
+      setFinalHtml(content);
       setChatReply(null);
     }
   }, [content]);
@@ -59,6 +70,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         try {
           const fixedHtml = await engine.execute(repairPrompt);
           setCurrentHtml(fixedHtml);
+          setFinalHtml(fixedHtml);
         } catch (e) {
           console.error('Repair failed', e);
         }
@@ -68,12 +80,22 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     return () => window.removeEventListener('message', handleMessage);
   }, [onRuntimeError, currentHtml]);
 
-  const sandboxDoc = `
+  // Stable sandboxDoc that only updates when streaming finishes (forgingChars becomes null)
+  const sandboxDoc = useMemo(() => {
+    return `
     <!DOCTYPE html>
     <html>
       <head>
         <script src="https://cdn.tailwindcss.com"></script>
         <script>
+          window.addEventListener('message', function(event) {
+            if (event.data && event.data.type === 'STREAM_HTML') {
+              const root = document.getElementById('sandbox-root');
+              if (root) {
+                root.innerHTML = event.data.html;
+              }
+            }
+          });
           window.onerror = function(message, source, lineno, colno, error) {
             window.parent.postMessage({ 
               type: 'RUNTIME_ERROR', 
@@ -104,10 +126,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         </style>
       </head>
       <body class="bg-slate-950 text-slate-200 p-4">
-        ${currentHtml}
+        <div id="sandbox-root">${finalHtml}</div>
       </body>
     </html>
   `;
+  }, [forgingChars === null ? finalHtml : null]);
 
   return (
     <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">
