@@ -205,7 +205,13 @@ class PortalEngine {
         }
       } catch {}
 
-      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, wire every clickable card/tab/button to update both its main detail panel and live state/logs simultaneously, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Never write verbose inline <svg> path strings (use simple symbols/text badges instead so scripts never truncate). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock;
+      let speechEtiquetteRule = "";
+      const { speechToSpeech, openRouterKey, googleAiKey } = useStore.getState();
+      if (speechToSpeech) {
+        speechEtiquetteRule = "\nCONVERSATIONAL ETIQUETTE RULE: Include a poised, warm, exactly 2-sentence spoken update inside <div id=\"copilot-voice-summary\" style=\"display:none\">...</div> at the end of your HTML output, graciously acknowledging what was forged, suggesting one thoughtful refinement, and asking how the user likes it.";
+      }
+
+      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, wire every clickable card/tab/button to update both its main detail panel and live state/logs simultaneously, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Never write verbose inline <svg> path strings (use simple symbols/text badges instead so scripts never truncate). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock + speechEtiquetteRule;
 
       const isErrorFix = input.startsWith("The following HTML portal encountered a runtime error");
       const isEvolution = /^(update|add|modify|change|enhance|fix|upgrade|connect|integrate|evolve|make)/i.test(input.trim()) && latestPortal.length > 50 && latestPortal.length < 18000;
@@ -215,7 +221,6 @@ class PortalEngine {
           ? (isErrorFix ? "ERROR TO FIX:\n" + input + "\n\nEXISTING LIVE PORTAL CODE:\n" + latestPortal + "\n\nFix the error cleanly and keep the app functional." : "EXISTING LIVE PORTAL CODE TO EVOLVE IN PLACE:\n" + latestPortal + "\n\nUSER EVOLUTION REQUEST:\n" + input + "\n\nKeep all existing working mechanics intact and seamlessly integrate the requested upgrade.")
           : "CURRENT USER PROMPT:\n" + input);
 
-      const { openRouterKey, googleAiKey } = useStore.getState();
       let rawOutput = "";
 
       if (googleAiKey && googleAiKey.trim().length > 10) {
@@ -245,6 +250,17 @@ class PortalEngine {
 
       const cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
       this.updateStatus("render", "Portal live (" + cleanHtml.length + " bytes)");
+
+      // Extract copilot voice summary if present
+      if (speechToSpeech) {
+        const match = cleanHtml.match(/<div[^>]*id=["']copilot-voice-summary["'][^>]*>([\s\S]*?)<\/div>/i);
+        if (match && match[1]) {
+          const summaryText = match[1].replace(/<[^>]*>/g, "").trim();
+          if (summaryText) {
+            window.dispatchEvent(new CustomEvent("copilot-speak", { detail: summaryText }));
+          }
+        }
+      }
 
       const id = "mem_" + Date.now();
       await db.put("skills", { id: "skill_" + Date.now(), name: input.slice(0, 32), promptTemplate: input, logicChain: [cleanHtml], successRate: 1.0, timestamp: Date.now() });
