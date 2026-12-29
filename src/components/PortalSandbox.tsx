@@ -81,6 +81,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   }, [onRuntimeError, currentHtml]);
 
   // Stable sandboxDoc that only updates when streaming finishes (forgingChars becomes null)
+  const isStreaming = forgingChars !== null;
   const sandboxDoc = useMemo(() => {
     return `
     <!DOCTYPE html>
@@ -92,8 +93,17 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             if (event.data && event.data.type === 'STREAM_HTML') {
               const root = document.getElementById('sandbox-root');
               if (root) {
-                root.innerHTML = event.data.html;
+                let html = event.data.html || '';
+                // Strip wrapper tags to prevent Tailwind / stylesheet re-parse flashing
+                html = html.replace(/<!DOCTYPE[^>]*>/gi, '');
+                html = html.replace(/<\\/?(html|head|body)\\b[^>]*>/gi, '');
+                html = html.replace(/<style\\b[^<]*(?:(?!<\\/style>)<[^<]*)*<\\/style>/gi, '');
+                html = html.replace(/<script\\b[^<]*(?:(?!<\\/script>)<[^<]*)*<\\/script>/gi, '');
+                root.innerHTML = html;
+                document.body.classList.add('is-streaming');
               }
+            } else if (event.data && event.data.type === 'STOP_STREAM') {
+              document.body.classList.remove('is-streaming');
             }
           });
           window.onerror = function(message, source, lineno, colno, error) {
@@ -120,17 +130,29 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             cursor: pointer;
             transition: all .2s;
           }
-          section, .grid > div, .rounded-xl, .rounded-2xl, .card {
+          /* Disable animations during streaming to prevent blinking */
+          body.is-streaming section, 
+          body.is-streaming .grid > div, 
+          body.is-streaming .rounded-xl, 
+          body.is-streaming .rounded-2xl, 
+          body.is-streaming .card {
+            animation: none !important;
+          }
+          body:not(.is-streaming) section, 
+          body:not(.is-streaming) .grid > div, 
+          body:not(.is-streaming) .rounded-xl, 
+          body:not(.is-streaming) .rounded-2xl, 
+          body:not(.is-streaming) .card {
             animation: forgeFadeUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
           }
         </style>
       </head>
-      <body class="bg-slate-950 text-slate-200 p-4">
+      <body class="bg-slate-950 text-slate-200 p-4 ${isStreaming ? 'is-streaming' : ''}">
         <div id="sandbox-root">${finalHtml}</div>
       </body>
     </html>
   `;
-  }, [forgingChars === null ? finalHtml : null]);
+  }, [isStreaming, finalHtml]);
 
   return (
     <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">

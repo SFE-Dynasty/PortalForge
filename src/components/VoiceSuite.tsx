@@ -12,10 +12,28 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
   const [isListening, setIsListening] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [showPersona, setShowPersona] = useState(false);
-  const [pitch, setPitch] = useState(1.1);
-  const [rate, setRate] = useState(0.95);
+  const [pitch, setPitch] = useState(1.06);
+  const [rate, setRate] = useState(0.94);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceUri, setSelectedVoiceUri] = useState<string>('');
+
+  // Helper to select optimal majestic feminine voice
+  const findOptimalVoice = (availableVoices: SpeechSynthesisVoice[]): string => {
+    const preferredNames = [
+      "Ava (Premium)", "Zoe (Premium)", "Nicky (Enhanced)", 
+      "Ava", "Zoe", "Serena", "Allison", "Samantha", "Victoria", "Karen"
+    ];
+
+    for (const name of preferredNames) {
+      const found = availableVoices.find(v => v.name.toLowerCase().includes(name.toLowerCase()));
+      if (found) return found.voiceURI;
+    }
+
+    const fallbackFemale = availableVoices.find(v => /female|woman|girl|samantha|victoria|karen|serena|ava|zoe/i.test(v.name));
+    if (fallbackFemale) return fallbackFemale.voiceURI;
+
+    return availableVoices[0]?.voiceURI || '';
+  };
 
   // useEffect 1: loading speechSynthesis voices with onvoiceschanged and fallback
   useEffect(() => {
@@ -23,7 +41,7 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
       const availableVoices = window.speechSynthesis.getVoices();
       setVoices(availableVoices);
       if (availableVoices.length > 0 && !selectedVoiceUri) {
-        setSelectedVoiceUri(availableVoices[0].voiceURI);
+        setSelectedVoiceUri(findOptimalVoice(availableVoices));
       }
     };
 
@@ -71,25 +89,48 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
     }
   };
 
+  // Natural cadence queue speak method with clause-by-clause pauses
   const speak = useCallback((text: string) => {
-    if (isMuted) return;
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.pitch = pitch;
-    utterance.rate = rate;
-    if (selectedVoiceUri) {
-      const foundVoice = voices.find(v => v.voiceURI === selectedVoiceUri);
-      if (foundVoice) {
-        utterance.voice = foundVoice;
+    if (isMuted || !text) return;
+    window.speechSynthesis.cancel();
+
+    // Clean markdown/special formatting for speech
+    const cleanText = text.replace(/[*#_`[\]()]/g, '').trim();
+    // Split into sentences/clauses for natural cadence and breathing room
+    const clauses = cleanText.match(/[^.!?]+[.!?]+|\S+/g) || [cleanText];
+
+    clauses.forEach((clause, index) => {
+      const utterance = new SpeechSynthesisUtterance(clause.trim());
+      utterance.pitch = pitch;
+      utterance.rate = rate;
+      if (selectedVoiceUri) {
+        const foundVoice = voices.find(v => v.voiceURI === selectedVoiceUri);
+        if (foundVoice) {
+          utterance.voice = foundVoice;
+        }
       }
-    }
-    window.speechSynthesis.speak(utterance);
+      // Add brief pause delay simulation or subtle spacing between clauses if needed
+      window.speechSynthesis.speak(utterance);
+    });
+
     onSpeak(text);
   }, [isMuted, pitch, rate, selectedVoiceUri, voices, onSpeak]);
 
-  // Expose speak to window so App.tsx can call it if needed
+  // Expose speak to window so App.tsx / Copilot can call it
   useEffect(() => {
     (window as any).voiceSpeak = speak;
   }, [speak]);
+
+  // Listen for copilot-speak custom event
+  useEffect(() => {
+    const handleCopilotSpeak = (e: any) => {
+      if (speechToSpeech && e.detail) {
+        speak(e.detail);
+      }
+    };
+    window.addEventListener("copilot-speak", handleCopilotSpeak);
+    return () => window.removeEventListener("copilot-speak", handleCopilotSpeak);
+  }, [speechToSpeech, speak]);
 
   return (
     <div className="fixed bottom-24 right-8 flex flex-col gap-2 items-end">
@@ -139,7 +180,7 @@ export const VoiceSuite: React.FC<VoiceSuiteProps> = ({ onTranscript, onSpeak })
               />
             </div>
             <button 
-              onClick={() => speak("Testing the current persona settings.")}
+              onClick={() => speak("Hello! I am your majestic feminine voice engine, operating with natural cadence and warmth.")}
               className="w-full py-2 bg-indigo-600/20 text-indigo-400 text-xs rounded-lg hover:bg-indigo-600/30 transition-colors"
             >
               Audition Voice
