@@ -97,28 +97,53 @@ class PortalEngine {
     return fullText;
   }
 
-  private async callGoogleFallback(apiKey: string, systemPrompt: string, userPrompt: string): Promise<string> {
-    this.updateStatus("sentinel", "Routing via Gemma 4 31B high-speed engine...");
-    const url = "https://" + "generativelanguage.googleapis.com" + "/v1beta/models/gemma-4-31b-it:generateContent?key=" + apiKey.trim();
+  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemma-4-31b-it"): Promise<string> {
+    this.updateStatus("sentinel", `Routing via ${model} high-speed engine...`);
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey.trim()}`;
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 2500 },
       }),
     });
-    if (!res.ok) throw new Error("Google AI HTTP " + res.status);
-    const data = await res.json();
-    
-    const parts = data.candidates?.[0]?.content?.parts || [];
-    const nonThoughtParts = parts.filter((pt: any) => !pt.thought);
-    const text = (nonThoughtParts.length > 0 
-      ? nonThoughtParts[nonThoughtParts.length - 1].text 
-      : parts[parts.length - 1]?.text || "").trim();
+    if (!res.ok || !res.body) throw new Error("Google AI HTTP " + res.status);
 
-    if (!text) throw new Error("Google AI empty response");
-    return text;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let fullText = "";
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("data:")) {
+          const jsonStr = trimmed.slice(5).trim();
+          if (jsonStr) {
+            try {
+              const data = JSON.parse(jsonStr);
+              const parts = data.candidates?.[0]?.content?.parts || [];
+              for (const pt of parts) {
+                if (!pt.thought && pt.text) {
+                  fullText += pt.text;
+                  this.updateStatus("render", "Streaming live code: " + fullText.length + " chars...");
+                }
+              }
+            } catch {}
+          }
+        }
+      }
+    }
+
+    if (!fullText.trim()) throw new Error("Google AI empty stream");
+    return fullText;
   }
 
   public async execute(input: string): Promise<string> {
@@ -156,12 +181,14 @@ class PortalEngine {
         }
       } catch {}
 
-      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock;
+      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock;
 
+      const isErrorFix = input.startsWith("The following HTML portal encountered a runtime error");
       const isEvolution = /^(update|add|modify|change|enhance|fix|upgrade|connect|integrate|evolve|make)/i.test(input.trim()) && latestPortal.length > 50 && latestPortal.length < 18000;
+      
       const contextualPrompt = (recentHistory ? "VERBATIM CONVERSATION MEMORY:\n" + recentHistory + "\n\n" : "") +
-        (isEvolution
-          ? "EXISTING LIVE PORTAL CODE TO EVOLVE IN PLACE:\n" + latestPortal + "\n\nUSER EVOLUTION REQUEST:\n" + input + "\n\nKeep all existing working mechanics intact and seamlessly integrate the requested upgrade."
+        (isEvolution || isErrorFix
+          ? (isErrorFix ? "ERROR TO FIX:\n" + input + "\n\nEXISTING LIVE PORTAL CODE:\n" + latestPortal + "\n\nFix the error cleanly and keep the app functional." : "EXISTING LIVE PORTAL CODE TO EVOLVE IN PLACE:\n" + latestPortal + "\n\nUSER EVOLUTION REQUEST:\n" + input + "\n\nKeep all existing working mechanics intact and seamlessly integrate the requested upgrade.")
           : "CURRENT USER PROMPT:\n" + input);
 
       const { openRouterKey, googleAiKey } = useStore.getState();
@@ -169,7 +196,16 @@ class PortalEngine {
 
       if (googleAiKey && googleAiKey.trim().length > 10) {
         try {
-          rawOutput = await this.callGoogleFallback(googleAiKey, systemPrompt, contextualPrompt);
+          const modelName = (isErrorFix || isEvolution) ? "gemini-3.5-flash-lite" : "gemma-4-31b-it";
+          try {
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, modelName);
+          } catch (err) {
+            if (modelName !== "gemini-3.5-flash-lite") {
+              rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
+            } else {
+              throw err;
+            }
+          }
         } catch (err) {
           if (openRouterKey && openRouterKey.trim().length > 10) {
             rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
