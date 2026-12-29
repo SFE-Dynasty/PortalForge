@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, RefreshCw, X } from 'lucide-react';
+import { RefreshCw, X } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -11,14 +11,27 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [currentHtml, setCurrentHtml] = useState(content);
   const [chatReply, setChatReply] = useState<string | null>(null);
-  const [progressMsg, setProgressMsg] = useState("");
+  const [forgingChars, setForgingChars] = useState<number | null>(null);
   
   useEffect(() => {
-    const h = (e: any) => setProgressMsg(e.detail || "");
+    const handleStreamChunk = (e: any) => {
+      const chunk = e.detail;
+      if (typeof chunk === 'string') {
+        if (chunk === "") {
+          setForgingChars(null);
+        } else {
+          setForgingChars(chunk.length);
+          setCurrentHtml(chunk);
+        }
+      }
+    };
     const r = (e: any) => { if (e.detail?.assistantHtml) setCurrentHtml(e.detail.assistantHtml); };
-    window.addEventListener("engine-progress", h);
+    window.addEventListener("engine-stream-chunk", handleStreamChunk);
     window.addEventListener("restore-portal", r);
-    return () => { window.removeEventListener("engine-progress", h); window.removeEventListener("restore-portal", r); };
+    return () => {
+      window.removeEventListener("engine-stream-chunk", handleStreamChunk);
+      window.removeEventListener("restore-portal", r);
+    };
   }, []);
 
   useEffect(() => {
@@ -69,7 +82,26 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             return true;
           };
         </script>
-        <style>body{font-family:system-ui,-apple-system,sans-serif;background:#080B12;color:#e2e8f0;margin:0;padding:24px}button{cursor:pointer;transition:all .2s}</style>
+        <style>
+          @keyframes forgeFadeUp {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+          }
+          body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #080B12;
+            color: #e2e8f0;
+            margin: 0;
+            padding: 24px;
+          }
+          button {
+            cursor: pointer;
+            transition: all .2s;
+          }
+          section, .grid > div, .rounded-xl, .rounded-2xl, .card {
+            animation: forgeFadeUp 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
+          }
+        </style>
       </head>
       <body class="bg-slate-950 text-slate-200 p-4">
         ${currentHtml}
@@ -99,10 +131,10 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             </div>
           </div>
         )}
-        {progressMsg && (
-          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#080B12]/90 backdrop-blur-md">
-            <div className="w-10 h-10 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin mb-4"></div>
-            <div className="text-indigo-300 font-mono text-sm animate-pulse">{progressMsg}</div>
+        {forgingChars !== null && (
+          <div className="absolute top-4 right-4 z-30 flex items-center gap-2.5 bg-slate-900/80 border border-indigo-500/40 backdrop-blur-md px-3 py-1.5 rounded-full shadow-2xl pointer-events-none animate-in fade-in slide-in-from-top-2 duration-200">
+            <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping"></div>
+            <span className="text-xs font-mono text-indigo-200">Forging UI • {forgingChars} chars</span>
           </div>
         )}
         <iframe 

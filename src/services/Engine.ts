@@ -33,6 +33,14 @@ class PortalEngine {
     }
   }
 
+  private cleanPartialHtml(raw: string): string {
+    let cleaned = raw.replace(/^```html\s*/i, "").replace(/```$/g, "");
+    // Strip <script>...</script> or unclosed <script... during partial streaming to avoid syntax errors
+    cleaned = cleaned.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
+    cleaned = cleaned.replace(/<script\b[^>]*$/gi, "");
+    return cleaned;
+  }
+
   private getConversationalResponse(input: string): string {
     const text = input.toLowerCase().trim();
     let message = "Hello! I'm the PortalForge Engine. Ready to synthesize some high-craft UX? What are we building today?";
@@ -75,6 +83,7 @@ class PortalEngine {
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let fullText = "";
+    let lastDispatchTime = 0;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -87,12 +96,19 @@ class PortalEngine {
             const delta = json.choices?.[0]?.delta?.content || "";
             if (delta) {
               fullText += delta;
+              const now = Date.now();
+              if (now - lastDispatchTime > 250) {
+                lastDispatchTime = now;
+                const partialClean = this.cleanPartialHtml(fullText);
+                window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: partialClean }));
+              }
               this.updateStatus("render", "Streaming live code: " + fullText.length + " chars forged...");
             }
           } catch {}
         }
       }
     }
+    window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: "" }));
     if (!fullText.trim()) throw new Error("Empty stream");
     return fullText;
   }
@@ -114,6 +130,7 @@ class PortalEngine {
     const decoder = new TextDecoder();
     let fullText = "";
     let buffer = "";
+    let lastDispatchTime = 0;
 
     while (true) {
       const { done, value } = await reader.read();
@@ -133,6 +150,12 @@ class PortalEngine {
               for (const pt of parts) {
                 if (!pt.thought && pt.text) {
                   fullText += pt.text;
+                  const now = Date.now();
+                  if (now - lastDispatchTime > 250) {
+                    lastDispatchTime = now;
+                    const partialClean = this.cleanPartialHtml(fullText);
+                    window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: partialClean }));
+                  }
                   this.updateStatus("render", "Streaming live code: " + fullText.length + " chars...");
                 }
               }
@@ -142,6 +165,7 @@ class PortalEngine {
       }
     }
 
+    window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: "" }));
     if (!fullText.trim()) throw new Error("Google AI empty stream");
     return fullText;
   }
