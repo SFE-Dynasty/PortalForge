@@ -92,8 +92,12 @@ export default function App() {
       <VoiceSuite 
         onTranscript={(text) => runPipeline(text)} 
         onSpeak={(text) => {
-          const utterance = new SpeechSynthesisUtterance(text);
-          window.speechSynthesis.speak(utterance);
+          if ((window as any).voiceSpeak) {
+            (window as any).voiceSpeak(text);
+          } else {
+            const utterance = new SpeechSynthesisUtterance(text);
+            window.speechSynthesis.speak(utterance);
+          }
         }}
       />
 
