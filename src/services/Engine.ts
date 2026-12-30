@@ -53,7 +53,11 @@ class PortalEngine {
       message = "Hey there! I'm ready to forge. What's on your mind?";
     }
 
+    const summaryText = message;
+    window.dispatchEvent(new CustomEvent("copilot-speak", { detail: summaryText }));
+
     return `<!-- CHAT_REPLY -->
+    <div id="copilot-voice-summary" style="display:none">${summaryText}</div>
     <div class="flex flex-col gap-1">
       <div class="text-[10px] font-bold uppercase tracking-widest text-indigo-400 opacity-70">System Response</div>
       <div class="text-sm text-slate-200 leading-relaxed">${message}</div>
@@ -113,7 +117,7 @@ class PortalEngine {
     return fullText;
   }
 
-  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemma-4-31b-it"): Promise<string> {
+  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemini-3.5-flash-lite"): Promise<string> {
     this.updateStatus("sentinel", `Routing via ${model} high-speed engine...`);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey.trim()}`;
     const res = await fetch(url, {
@@ -205,13 +209,9 @@ class PortalEngine {
         }
       } catch {}
 
-      let speechEtiquetteRule = "";
-      const { speechToSpeech, openRouterKey, googleAiKey } = useStore.getState();
-      if (speechToSpeech) {
-        speechEtiquetteRule = "\nCONVERSATIONAL ETIQUETTE RULE: Dynamically adapt your spoken length and conversational depth inside <div id=\"copilot-voice-summary\" style=\"display:none\">...</div> based on the user's intent: \n1. If the user is asking a conceptual question, brainstorming, or holding a deep discussion (without requesting a new portal/app build or UI modification), provide a thorough, multi-paragraph, conversational explanation with poised etiquette so VoiceSuite speaks the complete, detailed answer out loud, while rendering a clean visual reference card on screen.\n2. If the user is building, generating, or modifying an interactive portal/app, keep the summary to a poised 2-sentence spoken summary acknowledging what was forged and offering one thoughtful next step.";
-      }
+      const speechEtiquetteRule = "\nCONVERSATIONAL ETIQUETTE RULE: You MUST always include a hidden conversational summary element exactly as <div id=\"copilot-voice-summary\" style=\"display:none\">...</div> at the very top of the generated HTML. Dynamically adapt your spoken length and depth inside this element based on the user's intent: \n1. If the user is asking a conceptual question, brainstorming, or holding a deep discussion, provide a thorough, multi-paragraph, conversational explanation with poised etiquette so VoiceSuite speaks the complete, detailed answer out loud, while rendering a clean visual reference card on screen.\n2. If the user is building, generating, or modifying an interactive portal/app, keep the summary to a poised 2-sentence spoken summary acknowledging what was forged and offering one thoughtful next step.";
 
-      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, wire every clickable card/tab/button to update both its main detail panel and live state/logs simultaneously, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Never write verbose inline <svg> path strings (use simple symbols/text badges instead so scripts never truncate). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock + speechEtiquetteRule;
+      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Write clear, well-structured, intelligible content and model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, wire every clickable card/tab/button to update both its main detail panel and live state/logs simultaneously, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Never write verbose inline <svg> path strings (use simple symbols/text badges instead so scripts never truncate). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock + speechEtiquetteRule;
 
       const isErrorFix = input.startsWith("The following HTML portal encountered a runtime error");
       const isEvolution = /^(update|add|modify|change|enhance|fix|upgrade|connect|integrate|evolve|make)/i.test(input.trim()) && latestPortal.length > 50 && latestPortal.length < 18000;
@@ -225,15 +225,10 @@ class PortalEngine {
 
       if (googleAiKey && googleAiKey.trim().length > 10) {
         try {
-          const modelName = (isErrorFix || isEvolution) ? "gemini-3.5-flash-lite" : "gemma-4-31b-it";
           try {
-            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, modelName);
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
           } catch (err) {
-            if (modelName !== "gemini-3.5-flash-lite") {
-              rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
-            } else {
-              throw err;
-            }
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemma-4-31b-it");
           }
         } catch (err) {
           if (openRouterKey && openRouterKey.trim().length > 10) {
@@ -251,14 +246,12 @@ class PortalEngine {
       const cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
       this.updateStatus("render", "Portal live (" + cleanHtml.length + " bytes)");
 
-      // Extract copilot voice summary if present
-      if (speechToSpeech) {
-        const match = cleanHtml.match(/<div[^>]*id=["']copilot-voice-summary["'][^>]*>([\s\S]*?)<\/div>/i);
-        if (match && match[1]) {
-          const summaryText = match[1].replace(/<[^>]*>/g, "").trim();
-          if (summaryText) {
-            window.dispatchEvent(new CustomEvent("copilot-speak", { detail: summaryText }));
-          }
+      // Extract copilot voice summary and always dispatch copilot-speak event
+      const match = cleanHtml.match(/<div[^>]*id=["']copilot-voice-summary["'][^>]*>([\s\S]*?)<\/div>/i);
+      if (match && match[1]) {
+        const summaryText = match[1].replace(/<[^>]*>/g, "").trim();
+        if (summaryText) {
+          window.dispatchEvent(new CustomEvent("copilot-speak", { detail: summaryText }));
         }
       }
 

@@ -22,6 +22,8 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       if (typeof chunk === 'string') {
         if (chunk === "") {
           setForgingChars(null);
+          // Send final html once streaming completes
+          iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: finalHtml }, '*');
         } else {
           setForgingChars(chunk.length);
           setCurrentHtml(chunk);
@@ -34,6 +36,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       if (e.detail?.assistantHtml) {
         setCurrentHtml(e.detail.assistantHtml);
         setFinalHtml(e.detail.assistantHtml);
+        iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: e.detail.assistantHtml }, '*');
       }
     };
     window.addEventListener("engine-stream-chunk", handleStreamChunk);
@@ -42,7 +45,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       window.removeEventListener("engine-stream-chunk", handleStreamChunk);
       window.removeEventListener("restore-portal", r);
     };
-  }, []);
+  }, [finalHtml]);
 
   useEffect(() => {
     if (content.startsWith('<!-- CHAT_REPLY -->')) {
@@ -51,6 +54,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       setCurrentHtml(content);
       setFinalHtml(content);
       setChatReply(null);
+      iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: content }, '*');
     }
   }, [content]);
 
@@ -60,7 +64,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         const error = event.data.error;
         onRuntimeError(error);
         
-        // Auto-repair loop: Send error and current code to Gemma 4
+        // Auto-repair loop: Send error and current code to engine
         const repairPrompt = `The following HTML portal encountered a runtime error: "${error}". 
         Please fix the code and return the complete, corrected HTML.
         
@@ -71,6 +75,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           const fixedHtml = await engine.execute(repairPrompt);
           setCurrentHtml(fixedHtml);
           setFinalHtml(fixedHtml);
+          iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: fixedHtml }, '*');
         } catch (e) {
           console.error('Repair failed', e);
         }
@@ -80,8 +85,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     return () => window.removeEventListener('message', handleMessage);
   }, [onRuntimeError, currentHtml]);
 
-  // Stable sandboxDoc that only updates when streaming finishes (forgingChars becomes null)
-  const isStreaming = forgingChars !== null;
+  // Completely static sandboxDoc that never reloads/re-creates the iframe
   const sandboxDoc = useMemo(() => {
     return `
     <!DOCTYPE html>
@@ -89,21 +93,31 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       <head>
         <script src="https://cdn.tailwindcss.com"></script>
         <script>
+          function executeScripts(container) {
+            const scripts = container.querySelectorAll('script');
+            scripts.forEach(oldScript => {
+              const newScript = document.createElement('script');
+              Array.from(oldScript.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value));
+              newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+              oldScript.parentNode.replaceChild(newScript, oldScript);
+            });
+          }
           window.addEventListener('message', function(event) {
-            if (event.data && event.data.type === 'STREAM_HTML') {
+            if (event.data && (event.data.type === 'STREAM_HTML' || event.data.type === 'FINAL_HTML')) {
               const root = document.getElementById('sandbox-root');
               if (root) {
                 let html = event.data.html || '';
                 // Strip wrapper tags to prevent Tailwind / stylesheet re-parse flashing
                 html = html.replace(/<!DOCTYPE[^>]*>/gi, '');
                 html = html.replace(/<\\/?(html|head|body)\\b[^>]*>/gi, '');
-                html = html.replace(/<style\\b[^<]*(?:(?!<\\/style>)<[^<]*)*<\\/style>/gi, '');
-                html = html.replace(/<script\\b[^<]*(?:(?!<\\/script>)<[^<]*)*<\\/script>/gi, '');
                 root.innerHTML = html;
-                document.body.classList.add('is-streaming');
+                executeScripts(root);
+                if (event.data.type === 'FINAL_HTML') {
+                  document.body.classList.remove('is-streaming');
+                } else {
+                  document.body.classList.add('is-streaming');
+                }
               }
-            } else if (event.data && event.data.type === 'STOP_STREAM') {
-              document.body.classList.remove('is-streaming');
             }
           });
           window.onerror = function(message, source, lineno, colno, error) {
@@ -115,6 +129,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           };
         </script>
         <style>
+          html, body {
+            overflow-y: auto !important;
+            height: auto !important;
+            min-height: 100vh;
+          }
           @keyframes forgeFadeUp {
             from { opacity: 0; transform: translateY(10px); }
             to { opacity: 1; transform: translateY(0); }
@@ -147,18 +166,20 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           }
         </style>
       </head>
-      <body class="bg-slate-950 text-slate-200 p-4 ${isStreaming ? 'is-streaming' : ''}">
-        <div id="sandbox-root">${finalHtml}</div>
+      <body class="bg-slate-950 text-slate-200 p-4">
+        <div id="sandbox-root"></div>
       </body>
     </html>
   `;
-  }, [isStreaming, finalHtml]);
+  }, []);
 
   return (
     <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <span>Live Render Portal</span>
-        <button onClick={() => iframeRef.current && (iframeRef.current.srcdoc = sandboxDoc)} className="hover:text-white transition-colors">
+        <button onClick={() => {
+          iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: finalHtml }, '*');
+        }} className="hover:text-white transition-colors">
           <RefreshCw size={14} />
         </button>
       </div>
@@ -187,6 +208,9 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           srcDoc={sandboxDoc}
           className="w-full h-full border-none"
           sandbox="allow-scripts"
+          onLoad={() => {
+            iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: finalHtml }, '*');
+          }}
         />
       </div>
     </div>
