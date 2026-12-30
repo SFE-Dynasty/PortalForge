@@ -181,6 +181,8 @@ class PortalEngine {
         return this.getConversationalResponse(trimmedInput);
       }
 
+      const { googleAiKey, openRouterKey } = useStore.getState();
+
       this.updateStatus("intent", "Phase 1/4: Loading Verbatim Memory Chambers & DNA...");
       await new Promise((r) => setTimeout(r, 100));
       this.updateStatus("ux", "Phase 2/4: Harmonizing Glassmorphic 60fps UX...");
