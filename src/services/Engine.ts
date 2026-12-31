@@ -317,7 +317,7 @@ class PortalEngine {
 
       // Fallback Chain: gemma-4-31b-it -> gemini-3.5-flash-lite -> gemini-2.5-flash-lite -> OpenRouter Free
       if (googleAiKey && googleAiKey.trim().length > 10) {
-        const googleModels = ["gemma-4-31b-it", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
+        const googleModels = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-31b-it"];
         let lastError: any = null;
         for (const model of googleModels) {
           try {

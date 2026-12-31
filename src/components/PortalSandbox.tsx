@@ -167,6 +167,9 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       if (!reply.includes('Pipeline Diagnostic Notice')) {
         setCurrentHtml(reply);
         setForgingChars(null);
+        setRenderKey(k => k + 1);
+        setIsChatOpen(false);
+        addMessage('copilot', 'Portal forged and live on canvas. Click Co-Pilot Comms anytime to discuss or refine it.');
       } else {
         addMessage('copilot', 'Failed to forge portal update.');
       }
