@@ -125,7 +125,7 @@ class PortalEngine {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
       }),
     });
     if (!res.ok || !res.body) throw new Error("Google AI HTTP " + res.status);
