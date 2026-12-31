@@ -150,7 +150,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             background: #080B12;
             color: #e2e8f0;
             margin: 0;
-            padding: 24px;
+            padding: 0;
           }
           button {
             cursor: pointer;
@@ -173,12 +173,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           }
         </style>
       </head>
-      <body class="bg-slate-950 text-slate-200 p-4">
+      <body class="bg-slate-950 text-slate-200 min-h-screen w-full">
         <div id="sandbox-root"></div>
       </body>
     </html>
   `;
-  }, []);
+  }, [finalHtml]);
 
   return (
     <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">
