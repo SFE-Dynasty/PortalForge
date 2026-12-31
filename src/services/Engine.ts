@@ -125,7 +125,7 @@ class PortalEngine {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 4096 },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
       }),
     });
     if (!res.ok || !res.body) throw new Error("Google AI HTTP " + res.status);
@@ -184,9 +184,9 @@ class PortalEngine {
       const { googleAiKey, openRouterKey } = useStore.getState();
 
       this.updateStatus("intent", "Phase 1/4: Loading Verbatim Memory Chambers & DNA...");
-      await new Promise((r) => setTimeout(r, 100));
+      
       this.updateStatus("ux", "Phase 2/4: Harmonizing Glassmorphic 60fps UX...");
-      await new Promise((r) => setTimeout(r, 100));
+      
       this.updateStatus("sentinel", "Phase 3/4: Pre-Flight Sentinel Hardening & Connecting Brain...");
 
       const db = await this.dbPromise;
@@ -213,7 +213,7 @@ class PortalEngine {
 
       const speechEtiquetteRule = "\nCONVERSATIONAL ETIQUETTE RULE: You MUST always include a hidden conversational summary element exactly as <div id=\"copilot-voice-summary\" style=\"display:none\">...</div> at the very top of the generated HTML. Dynamically adapt your spoken length and depth inside this element based on the user's intent: \n1. If the user is asking a conceptual question, brainstorming, or holding a deep discussion, provide a thorough, multi-paragraph, conversational explanation with poised etiquette so VoiceSuite speaks the complete, detailed answer out loud, while rendering a clean visual reference card on screen.\n2. If the user is building, generating, or modifying an interactive portal/app, keep the summary to a poised 2-sentence spoken summary acknowledging what was forged and offering one thoughtful next step.";
 
-      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Write clear, well-structured, intelligible content and model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, wire every clickable card/tab/button to update both its main detail panel and live state/logs simultaneously, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Never write verbose inline <svg> path strings (use simple symbols/text badges instead so scripts never truncate). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock + speechEtiquetteRule;
+      const systemPrompt = "You are PortalForge Universal First-Principles Engine. Execute Intent Synthesis, UX Harmonization, and Pre-Flight Sentinel hardening in one pass. Write clear, well-structured, intelligible content and model root functional mechanics of any domain (Law/Trust, Finance, Audiovisual DSP, Systems Engineering, or general queries). Enforce try/catch error handling, attach all click handlers via addEventListener inside a complete <script> block so zero ReferenceErrors can ever occur, wire every clickable card/tab/button to update both its main detail panel and live state/logs simultaneously, CORS-safe mock fallbacks, and stunning, high-craft glassmorphic dark-mode UI (gradient borders, glowing accents, smooth hover transitions, responsive grid cards, and clean typography). Never use Chrome-only performance.memory without checking if it exists first. Keep code clean, concise, modular, and fast-rendering, avoiding bloated boilerplate. Output ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Never write verbose inline <svg> path strings (use simple symbols/text badges instead so scripts never truncate). Do NOT wrap output in markdown fences or include text outside HTML." + dnaBlock + speechEtiquetteRule;
 
       const isErrorFix = input.startsWith("The following HTML portal encountered a runtime error");
       const isEvolution = /^(update|add|modify|change|enhance|fix|upgrade|connect|integrate|evolve|make)/i.test(input.trim()) && latestPortal.length > 50 && latestPortal.length < 18000;

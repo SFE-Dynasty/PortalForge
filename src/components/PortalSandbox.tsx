@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X } from 'lucide-react';
+import { RefreshCw, X, MessageSquare } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -10,17 +10,24 @@ interface PortalSandboxProps {
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const repairCountRef = useRef(0);
   const [currentHtml, setCurrentHtml] = useState(content);
-  const [chatReply, setChatReply] = useState<string | null>(null);
+  const [commsSummary, setCommsSummary] = useState<string | null>(null);
   const [forgingChars, setForgingChars] = useState<number | null>(null);
   const [renderKey, setRenderKey] = useState(0);
+
+  const extractComms = (html: string) => {
+    const match = html.match(/<div[^>]*id=["']copilot-voice-summary["'][^>]*>([\s\S]*?)<\/div>/i);
+    if (match && match[1]?.trim()) {
+      setCommsSummary(match[1].replace(/<[^>]+>/g, '').trim());
+    }
+  };
 
   useEffect(() => {
     repairCountRef.current = 0;
     if (content.startsWith('<!-- CHAT_REPLY -->')) {
-      setChatReply(content.replace('<!-- CHAT_REPLY -->', ''));
+      setCommsSummary(content.replace('<!-- CHAT_REPLY -->', '').replace(/<[^>]+>/g, '').trim());
     } else {
       setCurrentHtml(content);
-      setChatReply(null);
+      extractComms(content);
     }
   }, [content]);
 
@@ -35,7 +42,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       if (e.detail?.assistantHtml) {
         repairCountRef.current = 0;
         setCurrentHtml(e.detail.assistantHtml);
-        setChatReply(null);
+        extractComms(e.detail.assistantHtml);
         setRenderKey(k => k + 1);
       }
     };
@@ -58,9 +65,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             const fixedHtml = await engine.execute(
               `Fix this runtime error: "${error}". Return ONLY the complete fixed HTML.\n\n${currentHtml}`
             );
-            setCurrentHtml(fixedHtml);
+            if (fixedHtml && !fixedHtml.includes('Pipeline Diagnostic Notice')) {
+              setCurrentHtml(fixedHtml);
+            }
           } catch (e) {
-            console.error('Repair failed', e);
+            console.warn('Silent auto-repair skipped:', e);
           }
         }
       }
@@ -95,21 +104,37 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <span>Live Render Portal</span>
-        <button onClick={() => setRenderKey(k => k + 1)} className="hover:text-white transition-colors" title="Reload Portal">
-          <RefreshCw size={14} />
-        </button>
+        <div className="flex items-center gap-3">
+          {commsSummary && (
+            <button
+              onClick={() => (window as any).voiceSpeak?.(commsSummary)}
+              className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1 text-[10px]"
+              title="Replay Co-Pilot Voice"
+            >
+              <MessageSquare size={12} /> Replay Comms
+            </button>
+          )}
+          <button onClick={() => setRenderKey(k => k + 1)} className="hover:text-white transition-colors" title="Reload Portal">
+            <RefreshCw size={14} />
+          </button>
+        </div>
       </div>
-      <div className="flex-1 relative">
-        {chatReply && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 w-full max-w-lg px-4">
-            <div className="relative bg-slate-900/95 border border-indigo-500/50 backdrop-blur-xl p-4 rounded-2xl shadow-2xl">
-              <button onClick={() => setChatReply(null)} className="absolute top-2 right-2 text-slate-500 hover:text-white">
-                <X size={16} />
-              </button>
-              <div dangerouslySetInnerHTML={{ __html: chatReply }} />
-            </div>
+
+      {commsSummary && (
+        <div className="bg-slate-900/95 border-b border-indigo-500/30 px-4 py-3 text-xs text-slate-200 flex items-start justify-between gap-3 max-h-36 overflow-y-auto">
+          <div className="flex items-start gap-2.5">
+            <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px] uppercase shrink-0 mt-0.5">
+              Co-Pilot Comms
+            </span>
+            <p className="leading-relaxed text-slate-300 whitespace-pre-line">{commsSummary}</p>
           </div>
-        )}
+          <button onClick={() => setCommsSummary(null)} className="text-slate-500 hover:text-white shrink-0">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <div className="flex-1 relative">
         {forgingChars !== null && (
           <div className="absolute top-4 right-4 z-30 flex items-center gap-2.5 bg-slate-900/90 border border-indigo-500/40 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-2xl pointer-events-none">
             <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping"></div>
