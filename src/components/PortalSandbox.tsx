@@ -106,10 +106,13 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     addMessage('user', text);
 
     try {
-      const reply = await engine.execute(text);
+      const reply = await engine.execute('CHAT_ONLY: ' + text);
       if (reply.startsWith('<!-- CHAT_REPLY -->')) {
         const cleanReply = reply.replace('<!-- CHAT_REPLY -->', '').replace(/<[^>]+>/g, '').trim();
         addMessage('copilot', cleanReply);
+      } else if (reply.includes('Pipeline Diagnostic Notice')) {
+        const errText = reply.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        addMessage('copilot', errText);
       } else {
         setCurrentHtml(reply);
         setForgingChars(null);
@@ -236,7 +239,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                     onClick={handleSendChat}
                     className="flex-1 py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border border-slate-700"
                   >
-                    <Send size={12} /> Send Chat
+                    <Send size={12} /> Send
                   </button>
                   <button
                     onClick={handleForgeAction}
