@@ -225,14 +225,17 @@ class PortalEngine {
 
       let rawOutput = "";
 
+      // Fallback Chain: Gemini Lite -> Gemini 31B -> OpenRouter Free
       if (googleAiKey && googleAiKey.trim().length > 10) {
         try {
           try {
             rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
           } catch (err) {
+            // Fallback to 31B on HTTP error (e.g. 429)
             rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemma-4-31b-it");
           }
         } catch (err) {
+          // Fallback to OpenRouter if Google AI fails entirely
           if (openRouterKey && openRouterKey.trim().length > 10) {
             rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
           } else {

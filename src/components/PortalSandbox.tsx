@@ -9,6 +9,7 @@ interface PortalSandboxProps {
 
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const repairCountRef = useRef(0);
   const [currentHtml, setCurrentHtml] = useState(content);
   const [chatReply, setChatReply] = useState<string | null>(null);
   const [forgingChars, setForgingChars] = useState<number | null>(null);
@@ -17,18 +18,19 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [finalHtml, setFinalHtml] = useState(content);
 
   useEffect(() => {
+    repairCountRef.current = 0;
+  }, [content]);
+
+  useEffect(() => {
     const handleStreamChunk = (e: any) => {
       const chunk = e.detail;
       if (typeof chunk === 'string') {
         if (chunk === "") {
           setForgingChars(null);
-          // Send final html once streaming completes
-          iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: finalHtml }, '*');
         } else {
           setForgingChars(chunk.length);
           setCurrentHtml(chunk);
-          // Send via postMessage to avoid reloading iframe
-          iframeRef.current?.contentWindow?.postMessage({ type: 'STREAM_HTML', html: chunk }, '*');
+          // Mid-stream updates removed to prevent flashing
         }
       }
     };
@@ -64,20 +66,23 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         const error = event.data.error;
         onRuntimeError(error);
         
-        // Auto-repair loop: Send error and current code to engine
-        const repairPrompt = `The following HTML portal encountered a runtime error: "${error}". 
-        Please fix the code and return the complete, corrected HTML.
-        
-        Current Code:
-        ${currentHtml}`;
-        
-        try {
-          const fixedHtml = await engine.execute(repairPrompt);
-          setCurrentHtml(fixedHtml);
-          setFinalHtml(fixedHtml);
-          iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: fixedHtml }, '*');
-        } catch (e) {
-          console.error('Repair failed', e);
+        // Auto-repair loop: Only trigger once per content change to prevent infinite loops
+        if (repairCountRef.current < 1) {
+          repairCountRef.current += 1;
+          const repairPrompt = `The following HTML portal encountered a runtime error: "${error}". 
+          Please fix the code and return the complete, corrected HTML.
+          
+          Current Code:
+          ${currentHtml}`;
+          
+          try {
+            const fixedHtml = await engine.execute(repairPrompt);
+            setCurrentHtml(fixedHtml);
+            setFinalHtml(fixedHtml);
+            iframeRef.current?.contentWindow?.postMessage({ type: 'FINAL_HTML', html: fixedHtml }, '*');
+          } catch (e) {
+            console.error('Repair failed', e);
+          }
         }
       }
     };
