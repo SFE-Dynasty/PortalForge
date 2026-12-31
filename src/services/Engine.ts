@@ -117,7 +117,7 @@ class PortalEngine {
     return fullText;
   }
 
-  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemini-3.5-flash-lite"): Promise<string> {
+  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemma-4-31b-it"): Promise<string> {
     this.updateStatus("sentinel", `Routing via ${model} high-speed engine...`);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey.trim()}`;
     const res = await fetch(url, {
@@ -225,20 +225,24 @@ class PortalEngine {
 
       let rawOutput = "";
 
-      // Fallback Chain: Gemini Lite -> Gemini 31B -> OpenRouter Free
+      // Fallback Chain: gemma-4-31b-it -> gemini-3.5-flash-lite -> gemini-2.5-flash-lite -> OpenRouter Free
       if (googleAiKey && googleAiKey.trim().length > 10) {
-        try {
+        const googleModels = ["gemma-4-31b-it", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"];
+        let lastError: any = null;
+        for (const model of googleModels) {
           try {
-            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemma-4-31b-it");
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, model);
+            lastError = null;
+            break;
           } catch (err) {
-            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
+            lastError = err;
           }
-        } catch (err) {
-          // Fallback to OpenRouter if Google AI fails entirely
+        }
+        if (lastError) {
           if (openRouterKey && openRouterKey.trim().length > 10) {
             rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, contextualPrompt);
           } else {
-            throw err;
+            throw lastError;
           }
         }
       } else if (openRouterKey && openRouterKey.trim().length > 10) {

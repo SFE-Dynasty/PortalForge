@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -7,29 +7,48 @@ interface PortalSandboxProps {
   onRuntimeError: (error: string) => void;
 }
 
+interface ChatMessage {
+  sender: 'user' | 'copilot';
+  text: string;
+}
+
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const repairCountRef = useRef(0);
   const [currentHtml, setCurrentHtml] = useState(content);
-  const [commsSummary, setCommsSummary] = useState<string | null>(null);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [isChatOpen, setIsChatOpen] = useState(true);
+  const [chatInput, setChatInput] = useState('');
   const [forgingChars, setForgingChars] = useState<number | null>(null);
   const [renderKey, setRenderKey] = useState(0);
+  const messagesEndRef = useRef<HTMLDivElement>(null);
+
+  const addMessage = (sender: 'user' | 'copilot', text: string) => {
+    setMessages(prev => [...prev, { sender, text }]);
+  };
 
   const extractComms = (html: string) => {
     const match = html.match(/<div[^>]*id=["']copilot-voice-summary["'][^>]*>([\s\S]*?)<\/div>/i);
     if (match && match[1]?.trim()) {
-      setCommsSummary(match[1].replace(/<[^>]+>/g, '').trim());
+      const summary = match[1].replace(/<[^>]+>/g, '').trim();
+      addMessage('copilot', summary);
     }
   };
 
   useEffect(() => {
     repairCountRef.current = 0;
+    setForgingChars(null);
     if (content.startsWith('<!-- CHAT_REPLY -->')) {
-      setCommsSummary(content.replace('<!-- CHAT_REPLY -->', '').replace(/<[^>]+>/g, '').trim());
+      const summary = content.replace('<!-- CHAT_REPLY -->', '').replace(/<[^>]+>/g, '').trim();
+      addMessage('copilot', summary);
     } else {
       setCurrentHtml(content);
       extractComms(content);
     }
   }, [content]);
+
+  useEffect(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, isChatOpen]);
 
   useEffect(() => {
     const handleStreamChunk = (e: any) => {
@@ -42,6 +61,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       if (e.detail?.assistantHtml) {
         repairCountRef.current = 0;
         setCurrentHtml(e.detail.assistantHtml);
+        setForgingChars(null);
         extractComms(e.detail.assistantHtml);
         setRenderKey(k => k + 1);
       }
@@ -67,6 +87,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             );
             if (fixedHtml && !fixedHtml.includes('Pipeline Diagnostic Notice')) {
               setCurrentHtml(fixedHtml);
+              setForgingChars(null);
             }
           } catch (e) {
             console.warn('Silent auto-repair skipped:', e);
@@ -77,6 +98,47 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     window.addEventListener('message', handleMessage);
     return () => window.removeEventListener('message', handleMessage);
   }, [onRuntimeError, currentHtml]);
+
+  const handleSendChat = async () => {
+    if (!chatInput.trim()) return;
+    const text = chatInput.trim();
+    setChatInput('');
+    addMessage('user', text);
+
+    try {
+      const reply = await engine.execute(text);
+      if (reply.startsWith('<!-- CHAT_REPLY -->')) {
+        const cleanReply = reply.replace('<!-- CHAT_REPLY -->', '').replace(/<[^>]+>/g, '').trim();
+        addMessage('copilot', cleanReply);
+      } else {
+        setCurrentHtml(reply);
+        setForgingChars(null);
+      }
+    } catch (err: any) {
+      addMessage('copilot', `Error: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const handleForgeAction = async () => {
+    if (!chatInput.trim()) return;
+    const promptText = `Build and update interactive portal: ${chatInput.trim()}`;
+    setChatInput('');
+    addMessage('user', promptText);
+
+    try {
+      const reply = await engine.execute(promptText);
+      if (!reply.includes('Pipeline Diagnostic Notice')) {
+        setCurrentHtml(reply);
+        setForgingChars(null);
+      } else {
+        addMessage('copilot', 'Failed to forge portal update.');
+      }
+    } catch (err: any) {
+      addMessage('copilot', `Forge Error: ${err?.message || 'Unknown error'}`);
+    }
+  };
+
+  const latestCopilotMsg = messages.filter(m => m.sender === 'copilot').slice(-1)[0]?.text;
 
   const sandboxDoc = `<!DOCTYPE html>
 <html>
@@ -105,9 +167,9 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <span>Live Render Portal</span>
         <div className="flex items-center gap-3">
-          {commsSummary && (
+          {latestCopilotMsg && (
             <button
-              onClick={() => (window as any).voiceSpeak?.(commsSummary)}
+              onClick={() => (window as any).voiceSpeak?.(latestCopilotMsg)}
               className="text-indigo-400 hover:text-indigo-300 flex items-center gap-1 text-[10px]"
               title="Replay Co-Pilot Voice"
             >
@@ -120,20 +182,6 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         </div>
       </div>
 
-      {commsSummary && (
-        <div className="bg-slate-900/95 border-b border-indigo-500/30 px-4 py-3 text-xs text-slate-200 flex items-start justify-between gap-3 max-h-36 overflow-y-auto">
-          <div className="flex items-start gap-2.5">
-            <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-mono text-[10px] uppercase shrink-0 mt-0.5">
-              Co-Pilot Comms
-            </span>
-            <p className="leading-relaxed text-slate-300 whitespace-pre-line">{commsSummary}</p>
-          </div>
-          <button onClick={() => setCommsSummary(null)} className="text-slate-500 hover:text-white shrink-0">
-            <X size={14} />
-          </button>
-        </div>
-      )}
-
       <div className="flex-1 relative">
         {forgingChars !== null && (
           <div className="absolute top-4 right-4 z-30 flex items-center gap-2.5 bg-slate-900/90 border border-indigo-500/40 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-2xl pointer-events-none">
@@ -141,6 +189,67 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             <span className="text-xs font-mono text-indigo-200">Forging UI • {forgingChars} chars</span>
           </div>
         )}
+
+        {/* Collapsible Bottom-Left Floating Chat Panel */}
+        <div className="absolute bottom-4 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] bg-slate-900/95 border border-indigo-500/40 backdrop-blur-md rounded-xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300">
+          <div 
+            onClick={() => setIsChatOpen(!isChatOpen)}
+            className="h-10 px-3.5 bg-slate-800/80 border-b border-slate-700/50 flex items-center justify-between cursor-pointer select-none"
+          >
+            <div className="flex items-center gap-2">
+              <div className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
+              <span className="text-xs font-mono font-semibold text-indigo-200 tracking-wider">Co-Pilot Comms</span>
+            </div>
+            <button className="text-slate-400 hover:text-white">
+              {isChatOpen ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
+            </button>
+          </div>
+
+          {isChatOpen && (
+            <>
+              <div className="flex-1 max-h-56 overflow-y-auto p-3 flex flex-col gap-2.5 text-xs">
+                {messages.length === 0 && (
+                  <div className="text-slate-500 text-center py-4 italic">No conversation yet. Ask a question or request a build!</div>
+                )}
+                {messages.map((m, idx) => (
+                  <div key={idx} className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
+                    <span className="text-[9px] font-mono text-slate-500 mb-0.5 uppercase tracking-wider">{m.sender === 'user' ? 'You' : 'Co-Pilot'}</span>
+                    <div className={`p-2.5 rounded-xl max-w-[90%] leading-relaxed ${m.sender === 'user' ? 'bg-indigo-600/30 text-indigo-100 border border-indigo-500/30' : 'bg-slate-800/90 text-slate-200 border border-slate-700/50'}`}>
+                      {m.text}
+                    </div>
+                  </div>
+                ))}
+                <div ref={messagesEndRef} />
+              </div>
+
+              <div className="p-2.5 bg-slate-950/80 border-t border-slate-800 flex flex-col gap-2">
+                <input
+                  type="text"
+                  value={chatInput}
+                  onChange={(e) => setChatInput(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && handleSendChat()}
+                  placeholder="Ask a question or describe update..."
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-200 outline-none focus:border-indigo-500"
+                />
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleSendChat}
+                    className="flex-1 py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border border-slate-700"
+                  >
+                    <Send size={12} /> Send Chat
+                  </button>
+                  <button
+                    onClick={handleForgeAction}
+                    className="flex-1 py-1.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-indigo-600/20"
+                  >
+                    <Wrench size={12} /> Forge
+                  </button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
         <iframe
           key={renderKey}
           srcDoc={sandboxDoc}
