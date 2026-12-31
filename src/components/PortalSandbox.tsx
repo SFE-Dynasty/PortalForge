@@ -117,6 +117,8 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                 html = html.replace(/<\\/?(html|head|body)\\b[^>]*>/gi, '');
                 root.innerHTML = html;
                 executeScripts(root);
+                if (window.tailwind && typeof window.tailwind.refresh === "function") { window.tailwind.refresh(); }
+                document.documentElement.classList.toggle("tw-refresh");
                 if (event.data.type === 'FINAL_HTML') {
                   document.body.classList.remove('is-streaming');
                 } else {

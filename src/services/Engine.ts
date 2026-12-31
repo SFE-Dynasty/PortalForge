@@ -229,10 +229,9 @@ class PortalEngine {
       if (googleAiKey && googleAiKey.trim().length > 10) {
         try {
           try {
-            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
-          } catch (err) {
-            // Fallback to 31B on HTTP error (e.g. 429)
             rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemma-4-31b-it");
+          } catch (err) {
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, "gemini-3.5-flash-lite");
           }
         } catch (err) {
           // Fallback to OpenRouter if Google AI fails entirely
