@@ -174,19 +174,65 @@ class PortalEngine {
     return fullText;
   }
 
-    public async chatOnly(message: string): Promise<string> {
+    public async getCommsHistory(): Promise<{ sender: 'user' | 'copilot'; text: string }[]> {
+    const db = await this.dbPromise;
+    const all: MemoryTurn[] = await db.getAll("chambers");
+    const comms = all.filter((t) => t.chamberId === "Comms Thread").sort((a, b) => a.timestamp - b.timestamp);
+    const msgs: { sender: 'user' | 'copilot'; text: string }[] = [];
+    for (const turn of comms) {
+      msgs.push({ sender: "user", text: turn.userPrompt });
+      msgs.push({ sender: "copilot", text: turn.assistantHtml });
+    }
+    return msgs;
+  }
+
+  public async clearCommsHistory(): Promise<void> {
+    const db = await this.dbPromise;
+    const all: MemoryTurn[] = await db.getAll("chambers");
+    for (const turn of all) {
+      if (turn.chamberId === "Comms Thread") {
+        await db.delete("chambers", turn.id);
+      }
+    }
+  }
+
+  public async chatOnly(message: string): Promise<string> {
     const trimmed = message.trim();
     if (!trimmed) return "";
     const { googleAiKey, openRouterKey } = useStore.getState();
     if ((!googleAiKey || googleAiKey.trim().length <= 10) && (!openRouterKey || openRouterKey.trim().length <= 10)) {
-      return "Please open Settings (top-right gear icon) and paste your Google AI Studio or OpenRouter API key so I can reply.";
+      return "Please open **Settings** (top-right gear icon) and paste your Google AI Studio or OpenRouter API key so I can reply.";
     }
     const db = await this.dbPromise;
-    let turns: MemoryTurn[] = await db.getAll("chambers");
-    turns.sort((a, b) => a.timestamp - b.timestamp);
-    const recentHistory = turns.slice(-4).map((t) => "USER: " + t.userPrompt).join("\n");
-    const chatSystem = "You are PortalForge Co-Pilot, a poised, articulate AI architect with warm conversational etiquette. Answer the user's question clearly and thoroughly in plain conversational paragraphs (no HTML tags, no markdown code blocks).";
-    const fullPrompt = (recentHistory ? "RECENT CONTEXT:\n" + recentHistory + "\n\n" : "") + "USER MESSAGE:\n" + trimmed;
+    let allTurns: MemoryTurn[] = await db.getAll("chambers");
+    allTurns.sort((a, b) => a.timestamp - b.timestamp);
+
+    const recentComms = allTurns
+      .filter((t) => t.chamberId === "Comms Thread")
+      .slice(-6)
+      .map((t) => "USER: " + t.userPrompt + "\nCO-PILOT: " + t.assistantHtml)
+      .join("\n---\n");
+
+    const recentPortals = allTurns
+      .filter((t) => t.chamberId !== "Comms Thread")
+      .slice(-3)
+      .map((t) => "PORTAL BUILD: " + t.userPrompt)
+      .join("\n");
+
+    const chatSystem = [
+      "You are PortalForge Co-Pilot, a poised, articulate AI architect with warm conversational etiquette.",
+      "Format every response like a top-tier executive briefing with crisp visual hierarchy:",
+      "1. Start with a concise, bolded 1-sentence core takeaway.",
+      "2. Break explanations into clean, well-spaced sections using ### Section Headings.",
+      "3. Use concise bullet points with **Bold Lead-Ins:** for multi-part mechanisms, comparisons, or steps.",
+      "4. Keep paragraphs short (2-3 sentences max) with blank lines between sections for effortless scanning.",
+      "5. Do NOT output raw HTML tags or fenced code blocks unless specifically asked."
+    ].join(" ");
+
+    const fullPrompt =
+      (recentPortals ? "ACTIVE PORTAL CONTEXT:\n" + recentPortals + "\n\n" : "") +
+      (recentComms ? "CONVERSATION HISTORY:\n" + recentComms + "\n\n" : "") +
+      "CURRENT USER MESSAGE:\n" + trimmed;
 
     let reply = "";
     if (googleAiKey && googleAiKey.trim().length > 10) {
@@ -201,8 +247,20 @@ class PortalEngine {
       reply = await this.streamFromOpenRouter(openRouterKey, chatSystem, fullPrompt);
     }
     window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: "" }));
-    const cleanReply = (reply || "I could not reach the AI provider right now. Please try again in a moment.").replace(/```[a-z]*|```/gi, "").replace(/<[^>]+>/g, "").trim();
-    window.dispatchEvent(new CustomEvent("copilot-speak", { detail: cleanReply }));
+    const cleanReply = (reply || "I could not reach the AI provider right now. Please try again in a moment.")
+      .replace(/```[a-z]*|```/gi, "")
+      .trim();
+
+    await db.put("chambers", {
+      id: "comms_" + Date.now(),
+      chamberId: "Comms Thread",
+      timestamp: Date.now(),
+      userPrompt: trimmed,
+      assistantHtml: cleanReply,
+    });
+
+    const spokenText = cleanReply.replace(/[#*`_>-]+/g, " ").replace(/\s+/g, " ").trim();
+    window.dispatchEvent(new CustomEvent("copilot-speak", { detail: spokenText }));
     return cleanReply;
   }
 

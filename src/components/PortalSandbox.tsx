@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2 } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -12,11 +12,45 @@ interface ChatMessage {
   text: string;
 }
 
+const CommsFormattedBody: React.FC<{ text: string }> = ({ text }) => {
+  return (
+    <div className="space-y-1.5">
+      {text.split('\n').map((line, i) => {
+        const trimmed = line.trim();
+        if (!trimmed) return <div key={i} className="h-1.5" />;
+        if (trimmed.startsWith('### ') || trimmed.startsWith('## ')) {
+          return (
+            <div key={i} className="text-[11px] font-bold uppercase tracking-wider text-indigo-300 pt-2 pb-1 border-b border-indigo-500/20">
+              {trimmed.replace(/^#{2,3}\s+/, '')}
+            </div>
+          );
+        }
+        const isBullet = /^[-*•]\s+/.test(trimmed);
+        const cleanLine = isBullet ? trimmed.replace(/^[-*•]\s+/, '') : trimmed;
+        const parts = cleanLine.split(/(\*\*[^*]+\*\*)/g).map((part, idx) =>
+          part.startsWith('**') && part.endsWith('**')
+            ? <strong key={idx} className="font-semibold text-white">{part.slice(2, -2)}</strong>
+            : <span key={idx}>{part}</span>
+        );
+        return isBullet ? (
+          <div key={i} className="flex items-start gap-2 pl-1">
+            <span className="text-indigo-400">•</span>
+            <div className="flex-1 leading-relaxed">{parts}</div>
+          </div>
+        ) : (
+          <p key={i} className="leading-relaxed">{parts}</p>
+        );
+      })}
+    </div>
+  );
+};
+
 export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntimeError }) => {
   const repairCountRef = useRef(0);
   const [currentHtml, setCurrentHtml] = useState(content);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isChatOpen, setIsChatOpen] = useState(true);
+  const [isChatExpanded, setIsChatExpanded] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [forgingChars, setForgingChars] = useState<number | null>(null);
   const [renderKey, setRenderKey] = useState(0);
@@ -45,6 +79,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       extractComms(content);
     }
   }, [content]);
+
+  useEffect(() => {
+    engine.getCommsHistory().then((saved) => {
+      if (saved && saved.length > 0) setMessages(saved);
+    }).catch(() => {});
+  }, []);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -186,7 +226,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         )}
 
         {/* Collapsible Bottom-Left Floating Chat Panel */}
-        <div className="absolute bottom-4 left-4 z-40 w-80 max-w-[calc(100vw-2rem)] bg-slate-900/95 border border-indigo-500/40 backdrop-blur-md rounded-xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300">
+        <div className={`absolute bottom-4 left-4 z-40 ${isChatExpanded ? "w-[36rem]" : "w-80"} max-w-[calc(100vw-2rem)] bg-slate-900/95 border border-indigo-500/40 backdrop-blur-xl rounded-2xl shadow-2xl flex flex-col overflow-hidden transition-all duration-300`}>
           <div 
             onClick={() => setIsChatOpen(!isChatOpen)}
             className="h-10 px-3.5 bg-slate-800/80 border-b border-slate-700/50 flex items-center justify-between cursor-pointer select-none"
@@ -195,14 +235,32 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
               <div className="w-2 h-2 rounded-full bg-indigo-400 animate-pulse"></div>
               <span className="text-xs font-mono font-semibold text-indigo-200 tracking-wider">Co-Pilot Comms</span>
             </div>
-            <button className="text-slate-400 hover:text-white">
-              {isChatOpen ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-            </button>
+            <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              {messages.length > 0 && (
+                <button
+                  onClick={async () => { await engine.clearCommsHistory(); setMessages([]); }}
+                  className="text-slate-400 hover:text-red-400 transition-colors p-1"
+                  title="Clear Comms History"
+                >
+                  <Trash2 size={13} />
+                </button>
+              )}
+              <button
+                onClick={() => { setIsChatExpanded(v => !v); setIsChatOpen(true); }}
+                className="text-slate-400 hover:text-indigo-300 transition-colors p-1"
+                title={isChatExpanded ? "Compact Panel" : "Expand Panel"}
+              >
+                {isChatExpanded ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+              </button>
+              <button onClick={() => setIsChatOpen(o => !o)} className="text-slate-400 hover:text-white p-1">
+                {isChatOpen ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+              </button>
+            </div>
           </div>
 
           {isChatOpen && (
             <>
-              <div className="flex-1 max-h-56 overflow-y-auto p-3 flex flex-col gap-2.5 text-xs">
+              <div className={`flex-1 ${isChatExpanded ? "max-h-[65vh]" : "max-h-60"} overflow-y-auto p-3.5 flex flex-col gap-3 text-xs transition-all duration-300`}>
                 {messages.length === 0 && (
                   <div className="text-slate-500 text-center py-4 italic">No conversation yet. Ask a question or request a build!</div>
                 )}
@@ -210,7 +268,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                   <div key={idx} className={`flex flex-col ${m.sender === 'user' ? 'items-end' : 'items-start'}`}>
                     <span className="text-[9px] font-mono text-slate-500 mb-0.5 uppercase tracking-wider">{m.sender === 'user' ? 'You' : 'Co-Pilot'}</span>
                     <div className={`p-2.5 rounded-xl max-w-[90%] leading-relaxed ${m.sender === 'user' ? 'bg-indigo-600/30 text-indigo-100 border border-indigo-500/30' : 'bg-slate-800/90 text-slate-200 border border-slate-700/50'}`}>
-                      {m.text}
+                      {m.sender === "copilot" ? <CommsFormattedBody text={m.text} /> : m.text}
                     </div>
                   </div>
                 ))}
