@@ -104,21 +104,13 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     const text = chatInput.trim();
     setChatInput('');
     addMessage('user', text);
-
     try {
-      const reply = await engine.execute('CHAT_ONLY: ' + text);
-      if (reply.startsWith('<!-- CHAT_REPLY -->')) {
-        const cleanReply = reply.replace('<!-- CHAT_REPLY -->', '').replace(/<[^>]+>/g, '').trim();
-        addMessage('copilot', cleanReply);
-      } else if (reply.includes('Pipeline Diagnostic Notice')) {
-        const errText = reply.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-        addMessage('copilot', errText);
-      } else {
-        setCurrentHtml(reply);
-        setForgingChars(null);
-      }
+      const reply = await engine.chatOnly(text);
+      addMessage('copilot', reply);
     } catch (err: any) {
       addMessage('copilot', `Error: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setForgingChars(null);
     }
   };
 

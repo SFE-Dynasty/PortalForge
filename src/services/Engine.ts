@@ -174,6 +174,38 @@ class PortalEngine {
     return fullText;
   }
 
+    public async chatOnly(message: string): Promise<string> {
+    const trimmed = message.trim();
+    if (!trimmed) return "";
+    const { googleAiKey, openRouterKey } = useStore.getState();
+    if ((!googleAiKey || googleAiKey.trim().length <= 10) && (!openRouterKey || openRouterKey.trim().length <= 10)) {
+      return "Please open Settings (top-right gear icon) and paste your Google AI Studio or OpenRouter API key so I can reply.";
+    }
+    const db = await this.dbPromise;
+    let turns: MemoryTurn[] = await db.getAll("chambers");
+    turns.sort((a, b) => a.timestamp - b.timestamp);
+    const recentHistory = turns.slice(-4).map((t) => "USER: " + t.userPrompt).join("\n");
+    const chatSystem = "You are PortalForge Co-Pilot, a poised, articulate AI architect with warm conversational etiquette. Answer the user's question clearly and thoroughly in plain conversational paragraphs (no HTML tags, no markdown code blocks).";
+    const fullPrompt = (recentHistory ? "RECENT CONTEXT:\n" + recentHistory + "\n\n" : "") + "USER MESSAGE:\n" + trimmed;
+
+    let reply = "";
+    if (googleAiKey && googleAiKey.trim().length > 10) {
+      for (const gm of ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-31b-it"]) {
+        try {
+          reply = await this.callGoogleStream(googleAiKey, chatSystem, fullPrompt, gm);
+          if (reply) break;
+        } catch {}
+      }
+    }
+    if (!reply && openRouterKey && openRouterKey.trim().length > 10) {
+      reply = await this.streamFromOpenRouter(openRouterKey, chatSystem, fullPrompt);
+    }
+    window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: "" }));
+    const cleanReply = (reply || "I could not reach the AI provider right now. Please try again in a moment.").replace(/```[a-z]*|```/gi, "").replace(/<[^>]+>/g, "").trim();
+    window.dispatchEvent(new CustomEvent("copilot-speak", { detail: cleanReply }));
+    return cleanReply;
+  }
+
   public async execute(input: string): Promise<string> {
     try {
       const trimmedInput = input.trim();
