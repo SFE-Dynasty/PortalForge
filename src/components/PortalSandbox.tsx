@@ -155,10 +155,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   };
 
   const handleForgeAction = async () => {
-    if (!chatInput.trim()) return;
-    const promptText = `Build and update interactive portal: ${chatInput.trim()}`;
+    const fallbackTopic = [...messages].reverse().find(m => m.sender === 'user')?.text || "";
+    const rawTopic = chatInput.trim() || fallbackTopic;
+    if (!rawTopic) return;
+    const promptText = `Create a complete, standalone interactive HTML portal with working JavaScript controls for: ${rawTopic}`;
     setChatInput('');
-    addMessage('user', promptText);
+    addMessage('user', `[Forge Portal] ${rawTopic}`);
 
     try {
       const reply = await engine.execute(promptText);

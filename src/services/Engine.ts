@@ -289,9 +289,9 @@ class PortalEngine {
         }
         turns = await db.getAll("chambers");
       }
-      turns.sort((a, b) => a.timestamp - b.timestamp);
-      const recentHistory = turns.slice(-5).map((t) => "USER: " + t.userPrompt + "\nBUILD_SUMMARY: [Saved Portal " + t.assistantHtml.length + " bytes]").join("\n---\n");
-      const latestPortal = turns.length > 0 ? turns[turns.length - 1].assistantHtml : "";
+      const portalTurns = turns.filter((t) => t.chamberId !== "Comms Thread").sort((a, b) => a.timestamp - b.timestamp);
+      const recentHistory = portalTurns.slice(-5).map((t) => "USER: " + t.userPrompt + "\nBUILD_SUMMARY: [Saved Portal " + t.assistantHtml.length + " bytes]").join("\n---\n");
+      const latestPortal = portalTurns.length > 0 ? portalTurns[portalTurns.length - 1].assistantHtml : "";
 
       let dnaBlock = "";
       try {
