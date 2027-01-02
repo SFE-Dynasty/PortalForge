@@ -337,7 +337,18 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       .pf-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(99, 102, 241, 0.16), transparent 70%); opacity: 0; transition: opacity 0.25s ease; }
       .pf-card:hover::before { opacity: 1; }
       .pf-card.active { border-color: rgba(99, 102, 241, 0.85); background: rgba(49, 46, 129, 0.32); transform: scale(1.01); }
-      .pf-expanded { grid-column: 1 / -1 !important; flex: 1 1 100% !important; z-index: 20; border-color: rgba(129, 140, 248, 0.75) !important; background: rgba(15, 23, 42, 0.92) !important; box-shadow: 0 20px 50px -12px rgba(79, 70, 229, 0.35) !important; transition: all 0.35s cubic-bezier(0.22, 1.35, 0.36, 1) !important; }
+      .pf-bento { perspective: 1100px; }
+      .pf-card { transform-style: preserve-3d; will-change: transform; }
+      .pf-card:hover:not(.pf-expanded) { transform: translateY(-2px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
+      .pf-card[data-pf-status="nominal"] { border-color: rgba(16, 185, 129, 0.45) !important; box-shadow: 0 0 24px -6px rgba(16, 185, 129, 0.22); }
+      .pf-card[data-pf-status="nominal"]::before { background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(16, 185, 129, 0.18), transparent 70%); }
+      .pf-card[data-pf-status="warning"] { border-color: rgba(245, 158, 11, 0.55) !important; box-shadow: 0 0 26px -6px rgba(245, 158, 11, 0.25); }
+      .pf-card[data-pf-status="warning"]::before { background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(245, 158, 11, 0.2), transparent 70%); }
+      .pf-card[data-pf-status="critical"] { border-color: rgba(244, 63, 94, 0.65) !important; box-shadow: 0 0 30px -6px rgba(244, 63, 94, 0.32); }
+      .pf-card[data-pf-status="critical"]::before { background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(244, 63, 94, 0.22), transparent 70%); }
+      @keyframes pfNextPulse { 0%, 100% { border-color: rgba(99, 102, 241, 0.25); } 50% { border-color: rgba(129, 140, 248, 0.75); } }
+      .pf-next-hint { animation: pfNextPulse 2.2s ease-in-out infinite; }
+      .pf-expanded { grid-column: 1 / -1 !important; flex: 1 1 100% !important; z-index: 20; transform: none !important; border-color: rgba(129, 140, 248, 0.75) !important; background: rgba(15, 23, 42, 0.92) !important; box-shadow: 0 20px 50px -12px rgba(79, 70, 229, 0.35) !important; transition: all 0.35s cubic-bezier(0.22, 1.35, 0.36, 1) !important; }
       body > * { animation: pfFadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both; }
     </style>
   </head>
@@ -372,14 +383,42 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         sync() {
           window.parent.postMessage({ type: 'PF_STATE_SYNC', state: this.state }, '*');
         },
+        _streams: [],
+        connectStream(source, intervalMs = 1500) {
+          const id = setInterval(async () => {
+            try {
+              const patch = typeof source === 'function'
+                ? await source(this.state)
+                : await (await fetch(source)).json();
+              if (patch && typeof patch === 'object') {
+                Object.assign(this.state, patch);
+                this.bindInputs();
+                this.evalFormulas();
+                this.sync();
+              }
+            } catch {}
+          }, intervalMs);
+          this._streams.push(id);
+          return () => clearInterval(id);
+        },
         bindMotionAndExpand() {
           document.querySelectorAll('.pf-card, [data-pf-expand]').forEach(card => {
             if (card._pfMotion) return;
             card._pfMotion = true;
             card.addEventListener('pointermove', (e) => {
               const rect = card.getBoundingClientRect();
-              card.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
-              card.style.setProperty('--my', (e.clientY - rect.top) + 'px');
+              const x = e.clientX - rect.left;
+              const y = e.clientY - rect.top;
+              card.style.setProperty('--mx', x + 'px');
+              card.style.setProperty('--my', y + 'px');
+              const rx = (((y / rect.height) - 0.5) * -4).toFixed(2);
+              const ry = (((x / rect.width) - 0.5) * 4).toFixed(2);
+              card.style.setProperty('--rx', rx + 'deg');
+              card.style.setProperty('--ry', ry + 'deg');
+            });
+            card.addEventListener('pointerleave', () => {
+              card.style.setProperty('--rx', '0deg');
+              card.style.setProperty('--ry', '0deg');
             });
             card.addEventListener('dblclick', () => {
               card.classList.toggle('pf-expanded');
@@ -389,6 +428,10 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             if (el._pfExpBound) return;
             el._pfExpBound = true;
             el.addEventListener('click', () => {
+              const allTrigs = Array.from(document.querySelectorAll('[data-pf-trigger]'));
+              allTrigs.forEach(t => t.classList.remove('pf-next-hint'));
+              const nextTrig = allTrigs[allTrigs.indexOf(el) + 1];
+              if (nextTrig) nextTrig.classList.add('pf-next-hint');
               const wasExpanded = el.classList.contains('pf-expanded');
               document.querySelectorAll('.pf-expanded').forEach(x => x.classList.remove('pf-expanded'));
               if (!wasExpanded) el.classList.add('pf-expanded');
