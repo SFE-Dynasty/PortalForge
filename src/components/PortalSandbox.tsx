@@ -333,7 +333,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       .pf-panel { background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 1rem; box-shadow: 0 10px 30px -10px rgba(0,0,0,0.5); }
       .pf-card { background: rgba(30, 41, 59, 0.5); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 0.75rem; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
       .pf-card:hover { border-color: rgba(99, 102, 241, 0.4); transform: translateY(-2px); box-shadow: 0 8px 25px -5px rgba(99, 102, 241, 0.15); }
-      .pf-card.active { border-color: rgba(99, 102, 241, 0.8); background: rgba(49, 46, 129, 0.3); }
+      .pf-card { position: relative; overflow: hidden; }
+      .pf-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(320px circle at var(--mx, 50%) var(--my, 50%), rgba(99, 102, 241, 0.16), transparent 70%); opacity: 0; transition: opacity 0.25s ease; }
+      .pf-card:hover::before { opacity: 1; }
+      .pf-card.active { border-color: rgba(99, 102, 241, 0.85); background: rgba(49, 46, 129, 0.32); transform: scale(1.01); }
+      .pf-expanded { grid-column: 1 / -1 !important; flex: 1 1 100% !important; z-index: 20; border-color: rgba(129, 140, 248, 0.75) !important; background: rgba(15, 23, 42, 0.92) !important; box-shadow: 0 20px 50px -12px rgba(79, 70, 229, 0.35) !important; transition: all 0.35s cubic-bezier(0.22, 1.35, 0.36, 1) !important; }
       body > * { animation: pfFadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both; }
     </style>
   </head>
@@ -353,6 +357,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           
           this.bindInputs();
           this.bindTriggers();
+          this.bindMotionAndExpand();
           this.evalFormulas();
           this.setupCmdK();
           this.sync();
@@ -366,6 +371,29 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         },
         sync() {
           window.parent.postMessage({ type: 'PF_STATE_SYNC', state: this.state }, '*');
+        },
+        bindMotionAndExpand() {
+          document.querySelectorAll('.pf-card, [data-pf-expand]').forEach(card => {
+            if (card._pfMotion) return;
+            card._pfMotion = true;
+            card.addEventListener('pointermove', (e) => {
+              const rect = card.getBoundingClientRect();
+              card.style.setProperty('--mx', (e.clientX - rect.left) + 'px');
+              card.style.setProperty('--my', (e.clientY - rect.top) + 'px');
+            });
+            card.addEventListener('dblclick', () => {
+              card.classList.toggle('pf-expanded');
+            });
+          });
+          document.querySelectorAll('[data-pf-expand]').forEach(el => {
+            if (el._pfExpBound) return;
+            el._pfExpBound = true;
+            el.addEventListener('click', () => {
+              const wasExpanded = el.classList.contains('pf-expanded');
+              document.querySelectorAll('.pf-expanded').forEach(x => x.classList.remove('pf-expanded'));
+              if (!wasExpanded) el.classList.add('pf-expanded');
+            });
+          });
         },
         bindInputs() {
           document.querySelectorAll('[data-pf-model]').forEach(el => {
