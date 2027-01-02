@@ -412,7 +412,35 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           this.setupCmdK();
           this.sync();
         },
+        _hist: [],
+        _future: [],
+        _snapState() {
+          try {
+            this._hist.push(JSON.stringify(this.state));
+            if (this._hist.length > 30) this._hist.shift();
+            this._future = [];
+          } catch {}
+        },
+        undo() {
+          if (this._hist.length === 0) return;
+          try {
+            this._future.push(JSON.stringify(this.state));
+            this.state = JSON.parse(this._hist.pop());
+            localStorage.setItem(this.storageKey, JSON.stringify(this.state));
+            this.bindInputs(); this.evalFormulas(); this.evalStatusRules(); this.sync();
+          } catch {}
+        },
+        redo() {
+          if (this._future.length === 0) return;
+          try {
+            this._hist.push(JSON.stringify(this.state));
+            this.state = JSON.parse(this._future.pop());
+            localStorage.setItem(this.storageKey, JSON.stringify(this.state));
+            this.bindInputs(); this.evalFormulas(); this.evalStatusRules(); this.sync();
+          } catch {}
+        },
         setState(key, val) {
+          this._snapState();
           this.state[key] = val;
           try { localStorage.setItem(this.storageKey, JSON.stringify(this.state)); } catch(e) {}
           this.bindInputs();
@@ -870,6 +898,9 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                 renderCmdKResults('');
                 input.focus();
               }
+            } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !['INPUT','TEXTAREA'].includes(document.activeElement?.tagName || '')) {
+              e.preventDefault();
+              if (e.shiftKey) window.PF.redo(); else window.PF.undo();
             } else if (e.key === 'Escape') {
               modal.style.display = 'none';
             }
