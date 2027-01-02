@@ -430,6 +430,40 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             this.bindInputs(); this.evalFormulas(); this.evalStatusRules(); this.sync();
           } catch {}
         },
+        forkScenario(name) {
+          const key = this.storageKey + '_scenarios';
+          let map = {};
+          try { map = JSON.parse(localStorage.getItem(key) || '{}'); } catch {}
+          map[name] = { ts: Date.now(), state: JSON.parse(JSON.stringify(this.state)) };
+          try { localStorage.setItem(key, JSON.stringify(map)); } catch {}
+          return map;
+        },
+        loadScenario(name) {
+          const key = this.storageKey + '_scenarios';
+          try {
+            const map = JSON.parse(localStorage.getItem(key) || '{}');
+            if (map[name]?.state) {
+              this._snapState();
+              this.state = map[name].state;
+              localStorage.setItem(this.storageKey, JSON.stringify(this.state));
+              this.bindInputs(); this.evalFormulas(); this.evalStatusRules(); this.sync();
+            }
+          } catch {}
+        },
+        compareScenarios(nameA, nameB) {
+          const key = this.storageKey + '_scenarios';
+          try {
+            const map = JSON.parse(localStorage.getItem(key) || '{}');
+            const a = map[nameA]?.state || {}, b = map[nameB]?.state || {};
+            const keys = Array.from(new Set([...Object.keys(a), ...Object.keys(b)]));
+            return keys.map(k => ({
+              metric: k,
+              [nameA]: a[k] ?? 0,
+              [nameB]: b[k] ?? 0,
+              delta: (!isNaN(Number(a[k])) && !isNaN(Number(b[k]))) ? +(Number(b[k]) - Number(a[k])).toFixed(4) : 'Changed'
+            }));
+          } catch { return []; }
+        },
         redo() {
           if (this._future.length === 0) return;
           try {
