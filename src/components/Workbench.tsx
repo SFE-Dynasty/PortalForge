@@ -135,7 +135,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
               onClick={async () => {
                 setIsProposing(true);
                 try {
-                  const currentHtml = typeof payload === 'string' ? payload : (payload?.assistantHtml || '');
+                  const currentHtml = typeof payload === 'string' ? payload : (payload?.output || payload?.output || payload?.assistantHtml || '');
                   const res = await engine.proposeGenesisLightgate(currentHtml, directive, genesisMode);
                   setProposal(res);
                 } catch (err) {
@@ -188,6 +188,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
             )}
           </div>
         ) : (
+          <>
         {/* Integrity & Status Badge */}
         <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
           <div className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">DOM & Script Integrity</div>
@@ -244,6 +245,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
             </div>
           )}
         </div>
+          </>
         )}
       </div>
     </div>

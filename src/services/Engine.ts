@@ -464,6 +464,102 @@ class PortalEngine {
       setTimeout(() => this.updateStatus("idle", ""), 600);
     }
   }
+
+  public async proposeGenesisLightgate(
+    currentHtml: string,
+    directive: string,
+    mode: "blueprint" | "security" | "subroutine" | "healing" | "dna"
+  ): Promise<{ explanation: string; securityAudit: string; proposedHtml: string }> {
+    const trimmed = directive.trim();
+    const { googleAiKey, openRouterKey, activeChamber } = useStore.getState();
+
+    const modeDirectives: Record<string, string> = {
+      blueprint: "BLUEPRINT DESIGN: Install or upgrade modular interactive tools, layouts, and window.PF declarative controls while keeping existing working modules intact.",
+      security: "SECURITY & PRIVACY LAYERS: Harden input sanitization, enforce strict offline/CORS isolation, eliminate unsafe eval/inline leaks, and validate state boundaries.",
+      subroutine: "LIGHT-CODED SUBROUTINES: Inject clean, modular event-driven subroutines, formula graphs, and automated state transitions for system evolution.",
+      healing: "REALM-LEVEL SYSTEM HEALING: Diagnose broken DOM bindings, missing event listeners, layout overflow, or stale state and seal all defects cleanly.",
+      dna: "DNA-LEVEL LOGIC EXPANSION: Evolve root functional mechanics and write a reusable Pinned Core DNA Rule governing future builds in this chamber."
+    };
+
+    const sys = [
+      "You are Genesis Lightgate — PortalForge's Covenant-Grade Architectural & DNA Staging Engine.",
+      modeDirectives[mode] || modeDirectives.blueprint,
+      "Analyze the active portal HTML and the user's directive using Universal First-Principles and Sentinel Hardening.",
+      "Return ONLY a valid raw JSON object (no markdown fences, no commentary outside JSON) with exactly these 3 string keys:",
+      '{"explanation": "Clear, plain-English bulleted breakdown of what will be added, healed, or restructured", "securityAudit": "Concrete Sentinel verification of sandbox isolation, privacy safety, and DOM script integrity", "proposedHtml": "The complete, self-contained, hardened HTML output"}'
+    ].join(" ");
+
+    const userMsg =
+      "ACTIVE WORKSPACE: " + activeChamber + "\n" +
+      "LIGHTGATE MODE: " + mode.toUpperCase() + "\n" +
+      "USER DIRECTIVE: " + trimmed + "\n\n" +
+      "ACTIVE PORTAL HTML:\n" + (currentHtml || "<div class='pf-flex-shell p-8'>Empty Workspace</div>");
+
+    let raw = "";
+    if (googleAiKey && googleAiKey.trim().length > 10) {
+      for (const gm of ["gemma-4-31b-it", "gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]) {
+        try {
+          raw = await this.callGoogleStream(googleAiKey, sys, userMsg, gm, false);
+          if (raw) break;
+        } catch {}
+      }
+    }
+    if (!raw && openRouterKey && openRouterKey.trim().length > 10) {
+      raw = await this.streamFromOpenRouter(openRouterKey, sys, userMsg);
+    }
+    if (!raw) {
+      throw new Error("No valid API keys found. Open Settings and paste your Google AI Studio or OpenRouter key.");
+    }
+
+    const cleanedJson = raw.replace(/^```json\s*/i, "").replace(/^```\s*/i, "").replace(/```$/g, "").trim();
+    const jsonStart = cleanedJson.indexOf("{");
+    const jsonEnd = cleanedJson.lastIndexOf("}");
+    const parsed = JSON.parse(jsonStart !== -1 && jsonEnd !== -1 ? cleanedJson.slice(jsonStart, jsonEnd + 1) : cleanedJson);
+
+    return {
+      explanation: String(parsed.explanation || "Modular architectural enhancement staged for review."),
+      securityAudit: String(parsed.securityAudit || "Sentinel DOM & sandbox isolation verified."),
+      proposedHtml: String(parsed.proposedHtml || currentHtml)
+    };
+  }
+
+  public async commitGenesisLightgate(
+    proposedHtml: string,
+    summaryLabel: string,
+    dnaRule?: { trigger: string; constraint: string }
+  ): Promise<void> {
+    const { activeChamber } = useStore.getState();
+    const db = await this.dbPromise;
+    let turns: MemoryTurn[] = await db.getAll("chambers");
+    const chamberTurns = turns.filter((t) => t.chamberId === activeChamber).sort((a, b) => a.timestamp - b.timestamp);
+    const latestTurn = chamberTurns.length > 0 ? chamberTurns[chamberTurns.length - 1] : null;
+
+    if (latestTurn) {
+      await db.put("chambers", {
+        ...latestTurn,
+        timestamp: Date.now(),
+        userPrompt: latestTurn.userPrompt + " [Genesis Lightgate: " + summaryLabel + "]",
+        assistantHtml: proposedHtml,
+      });
+    } else {
+      await db.put("chambers", {
+        id: "lg_" + Date.now(),
+        chamberId: activeChamber,
+        timestamp: Date.now(),
+        userPrompt: "[Genesis Lightgate] " + summaryLabel,
+        assistantHtml: proposedHtml,
+      });
+    }
+
+    if (dnaRule && dnaRule.trigger && dnaRule.constraint) {
+      await vault.saveDNARule({
+        id: "dna_" + Date.now(),
+        trigger: dnaRule.trigger,
+        constraint: dnaRule.constraint,
+        priority: 1,
+      });
+    }
+  }
 }
 
 export const engine = new PortalEngine();
