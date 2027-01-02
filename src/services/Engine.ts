@@ -344,7 +344,12 @@ class PortalEngine {
         throw new Error("No valid API keys found.");
       }
 
-      const cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
+      let cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
+      const openScripts = (cleanHtml.match(/<script\b/gi) || []).length;
+      const closeScripts = (cleanHtml.match(/<\/script>/gi) || []).length;
+      if (openScripts > closeScripts) {
+        cleanHtml += "\n</script>";
+      }
       this.updateStatus("render", "Portal patched (" + cleanHtml.length + " bytes)");
 
       if (latestTurn) {
@@ -464,6 +469,34 @@ class PortalEngine {
     } finally {
       setTimeout(() => this.updateStatus("idle", ""), 600);
     }
+  }
+
+  public async executeAutonomousChain(
+    objective: string,
+    onStage?: (stageLabel: string, html: string) => void
+  ): Promise<string> {
+    this.updateStatus("forge", "Pass 1/3: Synthesizing Core Governing Engine...");
+    const pass1 = await this.execute(
+      objective + " [PASS 1 OF 3 — CORE ENGINE & FIRST-PRINCIPLES SOLVERS: Establish the foundational layout, governing math/DSP/state engine, and seeded interactive datasets.]"
+    );
+    if (onStage) onStage("v1-core", pass1);
+
+    this.updateStatus("forge", "Pass 2/3: Wiring Deep Telemetry, Visualizers & Controls...");
+    const pass2 = await this.patchPortal(
+      pass1,
+      "PASS 2 OF 3 — TELEMETRY & INTERACTIVE DEPTH: Elevate every card with live window.PF bindings, high-DPI canvas/SVG visualizers, searchable data tables, chromatic status thresholds, and zero-dependency file export (.wav/.csv/.json)."
+    );
+    const stage2Html = pass2 && !pass2.includes("Pipeline Diagnostic Notice") ? pass2 : pass1;
+    if (onStage) onStage("v2-telemetry", stage2Html);
+
+    this.updateStatus("forge", "Pass 3/3: Sentinel Hardening & Craft Polish...");
+    const pass3 = await this.patchPortal(
+      stage2Html,
+      "PASS 3 OF 3 — SENTINEL HARDENING & UX POLISH: Verify every button/tab/input has a working addEventListener, eliminate any placeholder text, and refine spacing, contrast, and responsive alignment."
+    );
+    const finalHtml = pass3 && !pass3.includes("Pipeline Diagnostic Notice") ? pass3 : stage2Html;
+    if (onStage) onStage("v3-final", finalHtml);
+    return finalHtml;
   }
 
   public async proposeGenesisLightgate(

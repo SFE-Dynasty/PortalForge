@@ -420,8 +420,21 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           this.evalStatusRules();
           this.sync();
         },
+        _bus: (typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('portalforge_shared_bus') : null),
+        broadcast(channel, data) {
+          if (this._bus) this._bus.postMessage({ channel, data, from: document.title || 'Portal', ts: Date.now() });
+        },
+        onBroadcast(channel, fn) {
+          if (!this._bus) return;
+          this._bus.addEventListener('message', (e) => {
+            if (e.data && e.data.channel === channel) fn(e.data.data, e.data);
+          });
+        },
         sync() {
           window.parent.postMessage({ type: 'PF_STATE_SYNC', state: this.state }, '*');
+          if (this._bus) {
+            try { this._bus.postMessage({ channel: 'PF_GLOBAL_STATE', data: this.state, from: document.title || 'Portal' }); } catch {}
+          }
         },
         createMasterBus(ctx) {
           const shaper = ctx.createWaveShaper();
@@ -1039,6 +1052,33 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                     className="flex-1 py-1.5 px-2 bg-indigo-950 hover:bg-indigo-900 text-indigo-300 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-colors border border-indigo-500/40"
                   >
                     <Zap size={12} /> Patch
+                  </button>
+                  <button
+                    onClick={async () => {
+                      const topic = chatInput.trim() || latestCopilotMsg;
+                      if (!topic) return;
+                      setChatInput('');
+                      addMessage('user', `[Auto-Chain 3-Pass Build] ${topic}`);
+                      addMessage('copilot', 'Initiating **3-Pass Autonomous Synthesis** (Core Engine -> Telemetry & Visualizers -> Sentinel Hardening)...');
+                      const finalHtml = await engine.executeAutonomousChain(topic, (stage, html) => {
+                        setCurrentHtml(html);
+                        setRenderKey(k => k + 1);
+                        setPins(prev => {
+                          const next = [...prev, { id: `pin_${Date.now()}_${stage}`, name: stage, html }];
+                          try { localStorage.setItem('pf_pins_' + activeChamber, JSON.stringify(next)); } catch {}
+                          return next;
+                        });
+                      });
+                      setCurrentHtml(finalHtml);
+                      setForgingChars(null);
+                      setRenderKey(k => k + 1);
+                      setIsChatOpen(false);
+                      addMessage('copilot', '**3-Pass Autonomous Build Complete** (`v1-core`, `v2-telemetry`, and `v3-final` auto-pinned).');
+                    }}
+                    className="py-1.5 px-2.5 bg-purple-600/80 hover:bg-purple-500 text-white rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-colors shadow-lg shadow-purple-600/20"
+                    title="Run 3-Pass Iterative Autonomous Synthesis"
+                  >
+                    <Zap size={12} /> 3-Pass
                   </button>
                   <button
                     onClick={handleForgeAction}
