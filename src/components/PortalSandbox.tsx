@@ -370,6 +370,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           this.bindTriggers();
           this.bindMotionAndExpand();
           this.evalFormulas();
+          this.evalStatusRules();
           this.setupCmdK();
           this.sync();
         },
@@ -378,6 +379,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           try { localStorage.setItem(this.storageKey, JSON.stringify(this.state)); } catch(e) {}
           this.bindInputs();
           this.evalFormulas();
+          this.evalStatusRules();
           this.sync();
         },
         sync() {
@@ -394,12 +396,47 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                 Object.assign(this.state, patch);
                 this.bindInputs();
                 this.evalFormulas();
+                this.evalStatusRules();
                 this.sync();
               }
             } catch {}
           }, intervalMs);
           this._streams.push(id);
           return () => clearInterval(id);
+        },
+        evalStatusRules() {
+          document.querySelectorAll('[data-pf-status-expr]').forEach(el => {
+            const expr = el.getAttribute('data-pf-status-expr');
+            if (!expr) return;
+            try {
+              const keys = Object.keys(this.state);
+              const vals = keys.map(k => {
+                const v = this.state[k];
+                return (v !== '' && !isNaN(Number(v)) && typeof v !== 'boolean') ? Number(v) : v;
+              });
+              const fn = new Function(...keys, 'return (' + expr + ');');
+              const res = fn(...vals);
+              if (res === 'nominal' || res === 'warning' || res === 'critical') {
+                el.setAttribute('data-pf-status', res);
+              }
+            } catch {}
+          });
+        },
+        async callRelay(route, payload = {}, relayUrl = 'http://localhost:8787/relay') {
+          const res = await fetch(relayUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ route, payload })
+          });
+          const data = await res.json();
+          if (data && typeof data === 'object' && data.statePatch) {
+            Object.assign(this.state, data.statePatch);
+            this.bindInputs();
+            this.evalFormulas();
+            this.evalStatusRules();
+            this.sync();
+          }
+          return data;
         },
         bindMotionAndExpand() {
           document.querySelectorAll('.pf-card, [data-pf-expand]').forEach(card => {
