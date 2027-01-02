@@ -121,10 +121,17 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   }, [currentHtml, pins]);
 
   useEffect(() => {
+    let lastStreamPaint = 0;
     const handleStreamChunk = (e: any) => {
       const chunk = e.detail;
       if (typeof chunk === 'string') {
         setForgingChars(chunk === "" ? null : chunk.length);
+        const now = Date.now();
+        if (chunk.length > 180 && now - lastStreamPaint > 650) {
+          lastStreamPaint = now;
+          const clean = chunk.replace(/^```html\s*/i, '');
+          setCurrentHtml(clean);
+        }
       }
     };
     const handleRestore = (e: any) => {
@@ -496,6 +503,61 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           ctx.strokeStyle = color;
           ctx.lineWidth = 2;
           ctx.stroke();
+        },
+        addRecord(listKey, record, tableContainerId) {
+          if (!Array.isArray(this.state[listKey])) this.state[listKey] = [];
+          this.state[listKey] = [{ id: Date.now(), ...record }, ...this.state[listKey]];
+          try { localStorage.setItem(this.storageKey, JSON.stringify(this.state)); } catch(e) {}
+          if (tableContainerId) this.renderTable(tableContainerId, this.state[listKey]);
+          this.evalFormulas();
+          this.evalStatusRules();
+          this.sync();
+          return this.state[listKey];
+        },
+        renderTable(containerOrId, rows) {
+          const el = typeof containerOrId === 'string' ? document.getElementById(containerOrId) : containerOrId;
+          if (!el || !Array.isArray(rows) || rows.length === 0) return;
+          const cols = Object.keys(rows[0]);
+          el.innerHTML = '';
+          const search = document.createElement('input');
+          search.placeholder = 'Filter ' + rows.length + ' records...';
+          search.style.cssText = 'width:100%;margin-bottom:0.5rem;padding:0.4rem 0.65rem;border-radius:0.5rem;background:rgba(15,23,42,0.85);border:1px solid rgba(255,255,255,0.1);color:#e2e8f0;font-size:12px;outline:none;';
+          const wrap = document.createElement('div');
+          wrap.style.cssText = 'overflow-x:auto;border:1px solid rgba(255,255,255,0.08);border-radius:0.75rem;';
+          const tbl = document.createElement('table');
+          tbl.style.cssText = 'width:100%;border-collapse:collapse;font-size:12px;text-align:left;font-variant-numeric:tabular-nums;';
+          const thead = document.createElement('thead');
+          const trH = document.createElement('tr');
+          cols.forEach(c => {
+            const th = document.createElement('th');
+            th.textContent = c;
+            th.style.cssText = 'padding:0.5rem 0.75rem;background:rgba(30,41,59,0.7);color:#94a3b8;font-size:10px;text-transform:uppercase;letter-spacing:0.05em;border-bottom:1px solid rgba(255,255,255,0.08);';
+            trH.appendChild(th);
+          });
+          thead.appendChild(trH);
+          const tbody = document.createElement('tbody');
+          const paint = (q) => {
+            tbody.innerHTML = '';
+            const term = (q || '').toLowerCase();
+            rows.filter(r => !term || cols.some(c => String(r[c] ?? '').toLowerCase().includes(term))).forEach(r => {
+              const tr = document.createElement('tr');
+              tr.style.cssText = 'border-bottom:1px solid rgba(255,255,255,0.04);';
+              cols.forEach(c => {
+                const td = document.createElement('td');
+                td.textContent = String(r[c] ?? '');
+                td.style.cssText = 'padding:0.45rem 0.75rem;color:#e2e8f0;';
+                tr.appendChild(td);
+              });
+              tbody.appendChild(tr);
+            });
+          };
+          search.addEventListener('input', (e) => paint(e.target.value));
+          paint('');
+          tbl.appendChild(thead);
+          tbl.appendChild(tbody);
+          wrap.appendChild(tbl);
+          el.appendChild(search);
+          el.appendChild(wrap);
         },
         _streams: [],
         connectStream(source, intervalMs = 1500) {
