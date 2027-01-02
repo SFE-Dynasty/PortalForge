@@ -344,7 +344,9 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       };
     </script>
     <style>
-      html, body { overflow-y: auto !important; height: auto !important; min-height: 100vh; margin: 0; padding: 0; background: #080B12; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; content-visibility: auto; }
+      html, body { overflow-y: auto !important; height: auto !important; min-height: 100vh; margin: 0; padding: 0; background: #080B12; color: #e2e8f0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; -webkit-font-smoothing: antialiased; letter-spacing: -0.01em; content-visibility: auto; }
+      h1, h2, h3 { letter-spacing: -0.025em; font-weight: 700; }
+      .font-mono, [data-pf-bind], [data-pf-formula] { font-variant-numeric: tabular-nums; }
       @keyframes pfFadeUp { from { opacity: 0; transform: translateY(12px) scale(0.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
       .pf-flex-shell { display: flex; flex-direction: column; min-height: 100vh; width: 100%; background: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #080b12 75%); }
       .pf-bento { display: grid; gap: 1rem; }
@@ -371,7 +373,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     </style>
   </head>
   <body class="bg-slate-950 text-slate-200 min-h-screen w-full">
-    ${currentHtml}
+    ${(currentHtml || '').replace(/<\/script>/gi, '<\\/script>')}
     
     <!-- window.PF Intelligent Kernel Runtime -->
     <script>
@@ -387,6 +389,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           this.bindInputs();
           this.bindTriggers();
           this.bindMotionAndExpand();
+          this.bindUniversalInteractivity();
           this.evalFormulas();
           this.evalStatusRules();
           this.setupCmdK();
@@ -553,22 +556,102 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             } catch(e) {}
           });
         },
+        bindUniversalInteractivity() {
+          const cards = Array.from(document.querySelectorAll('.pf-card, [data-pf-card]'));
+          if (cards.length > 0) {
+            cards.forEach((card, idx) => {
+              if (card._pfUniBound) return;
+              card._pfUniBound = true;
+              if (!card.style.cursor) card.style.cursor = 'pointer';
+              card.addEventListener('click', (e) => {
+                if ((e.target as HTMLElement)?.closest('input, select, textarea, button, a')) return;
+                if (card.hasAttribute('data-pf-trigger') || card.hasAttribute('data-pf-expand')) return;
+                const wasActive = card.classList.contains('active');
+                cards.forEach(c => c.classList.remove('active'));
+                if (!wasActive) {
+                  card.classList.add('active');
+                  const title = card.querySelector('h1,h2,h3,h4,.font-bold')?.textContent?.trim() || ('Module ' + (idx + 1));
+                  const log = document.getElementById('pf-live-log');
+                  if (log) {
+                    const row = document.createElement('div');
+                    row.className = 'text-xs font-mono text-indigo-300 py-1 border-b border-white/5';
+                    row.textContent = '[' + new Date().toLocaleTimeString() + '] Selected: ' + title;
+                    log.prepend(row);
+                  }
+                }
+              });
+            });
+          }
+        },
         setupCmdK() {
           if (document.getElementById('pf-cmdk-modal')) return;
           const modal = document.createElement('div');
           modal.id = 'pf-cmdk-modal';
           modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:9999;background:rgba(5,8,17,0.8);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:1rem;';
-          modal.innerHTML = \`<div style="width:100%;max-width:32rem;background:#0f172a;border:1px solid rgba(99,102,241,0.4);border-radius:1rem;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);overflow:hidden;">
-            <div style="padding:0.75rem 1rem;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:0.5rem;">
-              <span style="color:#818cf8;font-size:12px;font-family:monospace;">PF KERNEL</span>
-              <input id="pf-cmdk-input" type="text" placeholder="Type a view or action..." style="width:100%;background:transparent;border:none;outline:none;color:#f1f5f9;font-size:13px;" />
-            </div>
-            <div id="pf-cmdk-results" style="max-height:16rem;overflow-y:auto;padding:0.5rem;display:flex;flex-direction:column;gap:0.25rem;"></div>
-          </div>\`;
+
+          const box = document.createElement('div');
+          box.style.cssText = 'width:100%;max-width:32rem;background:#0f172a;border:1px solid rgba(99,102,241,0.4);border-radius:1rem;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);overflow:hidden;';
+
+          const top = document.createElement('div');
+          top.style.cssText = 'padding:0.75rem 1rem;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:0.5rem;';
+
+          const badge = document.createElement('span');
+          badge.style.cssText = 'color:#818cf8;font-size:12px;font-family:monospace;';
+          badge.textContent = 'PF KERNEL';
+
+          const input = document.createElement('input');
+          input.id = 'pf-cmdk-input';
+          input.type = 'text';
+          input.placeholder = 'Type a view or action...';
+          input.style.cssText = 'width:100%;background:transparent;border:none;outline:none;color:#f1f5f9;font-size:13px;';
+
+          const results = document.createElement('div');
+          results.id = 'pf-cmdk-results';
+          results.style.cssText = 'max-height:16rem;overflow-y:auto;padding:0.5rem;display:flex;flex-direction:column;gap:0.25rem;';
+
+          top.appendChild(badge);
+          top.appendChild(input);
+          box.appendChild(top);
+          box.appendChild(results);
+          modal.appendChild(box);
           document.body.appendChild(modal);
 
-          const input = modal.querySelector('#pf-cmdk-input');
-          const results = modal.querySelector('#pf-cmdk-results');
+          const renderCmdKResults = (query) => {
+            results.innerHTML = '';
+            const triggers = Array.from(document.querySelectorAll('[data-pf-trigger], .pf-card'));
+            const q = (query || '').toLowerCase();
+            const matches = triggers.filter(t =>
+              (t.textContent || '').toLowerCase().includes(q) ||
+              (t.getAttribute('data-pf-trigger') || '').toLowerCase().includes(q)
+            ).slice(0, 12);
+
+            if (matches.length === 0) {
+              const empty = document.createElement('div');
+              empty.style.cssText = 'padding:0.75rem;color:#64748b;font-size:12px;text-align:center;';
+              empty.textContent = 'No matching views or modules';
+              results.appendChild(empty);
+              return;
+            }
+
+            matches.forEach(t => {
+              const item = document.createElement('div');
+              item.style.cssText = 'padding:0.5rem 0.75rem;border-radius:0.5rem;cursor:pointer;font-size:12px;color:#e2e8f0;display:flex;align-items:center;justify-content:space-between;';
+              const lbl = document.createElement('span');
+              lbl.textContent = (t.getAttribute('data-pf-trigger') || t.querySelector('h1,h2,h3,h4')?.textContent || t.textContent || 'Module').trim().slice(0, 48);
+              const tag = document.createElement('span');
+              tag.style.cssText = 'color:#64748b;font-size:10px;font-family:monospace;';
+              tag.textContent = t.hasAttribute('data-pf-trigger') ? 'View' : 'Card';
+              item.appendChild(lbl);
+              item.appendChild(tag);
+              item.onmouseenter = () => { item.style.background = 'rgba(99,102,241,0.2)'; };
+              item.onmouseleave = () => { item.style.background = 'transparent'; };
+              item.onclick = () => {
+                t.click();
+                modal.style.display = 'none';
+              };
+              results.appendChild(item);
+            });
+          };
 
           window.addEventListener('keydown', (e) => {
             if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -587,30 +670,6 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           modal.addEventListener('click', (e) => {
             if (e.target === modal) modal.style.display = 'none';
           });
-
-          const renderCmdKResults = (query) => {
-            results.innerHTML = '';
-            const triggers = Array.from(document.querySelectorAll('[data-pf-trigger]'));
-            const matches = triggers.filter(t => t.textContent.toLowerCase().includes(query.toLowerCase()) || (t.getAttribute('data-pf-trigger') || '').toLowerCase().includes(query.toLowerCase()));
-            
-            if (matches.length === 0) {
-              results.innerHTML = '<div style="padding:0.75rem;color:#64748b;font-size:12px;text-align:center;">No matching views or actions</div>';
-              return;
-            }
-
-            matches.forEach(t => {
-              const item = document.createElement('div');
-              item.style.cssText = 'padding:0.5rem 0.75rem;border-radius:0.5rem;cursor:pointer;font-size:12px;color:#e2e8f0;display:flex;align-items:center;justify-content:between;';
-              item.innerHTML = \`<span>\${t.textContent.trim() || t.getAttribute('data-pf-trigger')}</span><span style="color:#64748b;font-size:10px;font-family:monospace;">View</span>\`;
-              item.onmouseenter = () => item.style.background = 'rgba(99,102,241,0.2)';
-              item.onmouseleave = () => item.style.background = 'transparent';
-              item.onclick = () => {
-                t.click();
-                modal.style.display = 'none';
-              };
-              results.appendChild(item);
-            });
-          };
 
           input.addEventListener('input', (e) => renderCmdKResults(e.target.value));
         }
