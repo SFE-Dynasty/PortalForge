@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2 } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -54,7 +54,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [chatInput, setChatInput] = useState('');
   const [forgingChars, setForgingChars] = useState<number | null>(null);
   const [renderKey, setRenderKey] = useState(0);
+  const [pins, setPins] = useState<{ id: string; name: string; html: string }[]>([]);
+  const [droppedFileContent, setDroppedFileContent] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
 
   const addMessage = (sender: 'user' | 'copilot', text: string) => {
     setMessages(prev => [...prev, { sender, text }]);
@@ -139,18 +143,87 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     return () => window.removeEventListener('message', handleMessage);
   }, [onRuntimeError, currentHtml]);
 
+  const handlePinSnapshot = () => {
+    const pinName = `v${pins.length + 1}`;
+    if (pins.some(p => p.html === currentHtml)) return;
+    setPins(prev => [...prev, { id: `pin_${Date.now()}`, name: pinName, html: currentHtml }]);
+  };
+
+  const handleExportSnapshot = () => {
+    let finalHtml = currentHtml;
+    try {
+      const doc = iframeRef.current?.contentDocument;
+      if (doc) {
+        const inputs = doc.querySelectorAll('input, select, textarea');
+        inputs.forEach((el: any) => {
+          if (el.type === 'checkbox' || el.type === 'radio') {
+            if (el.checked) el.setAttribute('checked', 'checked');
+            else el.removeAttribute('checked');
+          } else if (el.tagName === 'SELECT') {
+            const opts = el.querySelectorAll('option');
+            opts.forEach((o: any) => {
+              if (o.value === el.value) o.setAttribute('selected', 'selected');
+              else o.removeAttribute('selected');
+            });
+          } else {
+            el.setAttribute('value', el.value);
+          }
+        });
+        finalHtml = doc.documentElement.outerHTML;
+      }
+    } catch {}
+
+    const blob = new Blob([finalHtml], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `portalforge-snapshot-${Date.now()}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (event) => {
+      const text = event.target?.result as string;
+      if (!text) return;
+      setDroppedFileContent(text);
+      addMessage('user', `[Attached File: ${file.name}] Analysis requested.`);
+      try {
+        const prompt = `Analyze and integrate the following attached file content into an interactive portal UI:\n\nFileName: ${file.name}\nContent:\n${text.slice(0, 10000)}`;
+        const reply = await engine.execute(prompt);
+        if (!reply.includes('Pipeline Diagnostic Notice')) {
+          setCurrentHtml(reply);
+          setForgingChars(null);
+          setRenderKey(k => k + 1);
+          addMessage('copilot', `Successfully analyzed ${file.name} and updated the live portal.`);
+        }
+      } catch (err: any) {
+        addMessage('copilot', `File analysis error: ${err?.message}`);
+      }
+    };
+    reader.readAsText(file);
+  };
+
   const handleSendChat = async () => {
     if (!chatInput.trim()) return;
     const text = chatInput.trim();
     setChatInput('');
+    const fullText = droppedFileContent ? `Attached File Data:\n${droppedFileContent}\n\nUser Question: ${text}` : text;
     addMessage('user', text);
     try {
-      const reply = await engine.chatOnly(text);
+      const reply = await engine.chatOnly(fullText);
       addMessage('copilot', reply);
     } catch (err: any) {
       addMessage('copilot', `Error: ${err?.message || 'Unknown error'}`);
     } finally {
       setForgingChars(null);
+      setDroppedFileContent(null);
     }
   };
 
@@ -158,7 +231,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     const fallbackTopic = [...messages].reverse().find(m => m.sender === 'user')?.text || "";
     const rawTopic = chatInput.trim() || fallbackTopic;
     if (!rawTopic) return;
-    const promptText = `Create a complete, standalone interactive HTML portal with working JavaScript controls for: ${rawTopic}`;
+    const promptText = `Create a complete, standalone interactive HTML portal with working JavaScript controls for: ${rawTopic}` + (droppedFileContent ? `\n\nDataset / File Context:\n${droppedFileContent}` : '');
     setChatInput('');
     addMessage('user', `[Forge Portal] ${rawTopic}`);
 
@@ -169,12 +242,14 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         setForgingChars(null);
         setRenderKey(k => k + 1);
         setIsChatOpen(false);
-        addMessage('copilot', 'Portal forged and live on canvas. Click Co-Pilot Comms anytime to discuss or refine it.');
+        addMessage('copilot', 'Portal forged and live on canvas.');
       } else {
         addMessage('copilot', 'Failed to forge portal update.');
       }
     } catch (err: any) {
       addMessage('copilot', `Forge Error: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setDroppedFileContent(null);
     }
   };
 
@@ -203,10 +278,52 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
 </html>`;
 
   return (
-    <div className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative">
+    <div 
+      className="flex-1 w-full h-full flex flex-col bg-[#080B12] overflow-hidden relative"
+      onDragOver={e => { e.preventDefault(); setIsDragging(true); }}
+      onDragLeave={() => setIsDragging(false)}
+      onDrop={handleDrop}
+    >
+      {isDragging && (
+        <div className="absolute inset-0 z-50 bg-indigo-950/80 backdrop-blur-md flex flex-col items-center justify-center border-4 border-dashed border-indigo-500 text-indigo-200 gap-2">
+          <FileUp size={48} className="animate-bounce text-indigo-400" />
+          <span className="text-lg font-bold">Drop file to analyze into Portal Engine</span>
+        </div>
+      )}
+
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-900 text-slate-400 text-xs font-mono uppercase tracking-widest">
-        <span>Live Render Portal</span>
+        <div className="flex items-center gap-2">
+          <span>Live Render Portal</span>
+          {pins.length > 0 && (
+            <div className="flex items-center gap-1 ml-4">
+              {pins.map(p => (
+                <button
+                  key={p.id}
+                  onClick={() => { setCurrentHtml(p.html); setRenderKey(k => k + 1); }}
+                  className="px-2 py-0.5 bg-indigo-950 border border-indigo-500/40 text-indigo-300 rounded text-[10px] hover:bg-indigo-900 transition-colors"
+                  title="Restore Snapshot"
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={handlePinSnapshot}
+            className="flex items-center gap-1 text-slate-300 hover:text-indigo-300 text-[10px] bg-slate-800 px-2 py-1 rounded transition-colors"
+            title="Pin current state snapshot"
+          >
+            <Pin size={12} /> Pin Snapshot
+          </button>
+          <button
+            onClick={handleExportSnapshot}
+            className="flex items-center gap-1 text-slate-300 hover:text-indigo-300 text-[10px] bg-slate-800 px-2 py-1 rounded transition-colors"
+            title="Export Live HTML Snapshot"
+          >
+            <Download size={12} /> Export HTML
+          </button>
           {latestCopilotMsg && (
             <button
               onClick={() => (window as any).voiceSpeak?.(latestCopilotMsg)}
@@ -227,6 +344,14 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           <div className="absolute top-4 right-4 z-30 flex items-center gap-2.5 bg-slate-900/90 border border-indigo-500/40 backdrop-blur-md px-3.5 py-1.5 rounded-full shadow-2xl pointer-events-none">
             <div className="w-2.5 h-2.5 rounded-full bg-indigo-500 animate-ping"></div>
             <span className="text-xs font-mono text-indigo-200">Forging UI • {forgingChars} chars</span>
+          </div>
+        )}
+
+        {droppedFileContent && (
+          <div className="absolute top-4 left-4 z-30 flex items-center gap-2 bg-indigo-950/90 border border-indigo-500/50 px-3 py-1.5 rounded-lg text-xs text-indigo-200 font-mono">
+            <FileUp size={14} className="text-indigo-400" />
+            <span>File attached & ready</span>
+            <button onClick={() => setDroppedFileContent(null)} className="text-indigo-400 hover:text-white ml-2">×</button>
           </div>
         )}
 
@@ -309,6 +434,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         </div>
 
         <iframe
+          ref={iframeRef}
           key={renderKey}
           srcDoc={sandboxDoc}
           className="w-full h-full border-none"

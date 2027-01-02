@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from "react";
-import { X, FileText, Trash2, Play, MessageSquare, ShieldCheck, Download, Upload } from "lucide-react";
+import { X, FileText, Trash2, Play, MessageSquare, ShieldCheck, Download, Upload, Plus, Layers } from "lucide-react";
 import { vault, DNARule, VaultFile } from "../services/Vault";
 import { engine, MemoryTurn } from "../services/Engine";
+import { useStore } from "../store/useStore";
 
 export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void }> = ({ isOpen, onClose }) => {
   const [rules, setRules] = useState<DNARule[]>([]);
@@ -9,6 +10,9 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
   const [turns, setTurns] = useState<MemoryTurn[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [newRule, setNewRule] = useState({ trigger: "", constraint: "" });
+  const [newWorkspaceName, setNewWorkspaceName] = useState("");
+
+  const { activeChamber, chambersList, setActiveChamber, addChamber, removeChamber } = useStore();
 
   const refreshAll = async () => {
     try { setRules(await vault.getDNARules()); } catch {}
@@ -20,23 +24,24 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
         const old = await db.getAll("skills");
         const vFiles = await vault.getFiles();
         for (const vf of vFiles) {
-          const htmlStr = (vf as any).content || (vf as any).text || (vf as any).data || ""; if (vf.name.endsWith(".html")) {
-            await db.put("chambers", { id: vf.id, chamberId: "Primary Chamber", timestamp: Date.now(), userPrompt: "PortalForge Trust & Asset Waterfall Simulator", assistantHtml: htmlStr });
+          const htmlStr = (vf as any).content || (vf as any).text || (vf as any).data || ""; 
+          if (vf.name.endsWith(".html")) {
+            await db.put("chambers", { id: vf.id, chamberId: activeChamber, timestamp: Date.now(), userPrompt: "PortalForge Trust & Asset Waterfall Simulator", assistantHtml: htmlStr });
           }
         }
         for (const sk of old) {
-          const item: MemoryTurn = { id: sk.id, chamberId: "Primary Chamber", timestamp: sk.timestamp || Date.now(), userPrompt: sk.promptTemplate, assistantHtml: sk.logicChain?.[0] || "" };
+          const item: MemoryTurn = { id: sk.id, chamberId: activeChamber, timestamp: sk.timestamp || Date.now(), userPrompt: sk.promptTemplate, assistantHtml: sk.logicChain?.[0] || "" };
           await db.put("chambers", item);
         }
         all = await db.getAll("chambers");
       }
-      setTurns(all.sort((a, b) => b.timestamp - a.timestamp));
+      setTurns(all.filter(t => t.chamberId === activeChamber).sort((a, b) => b.timestamp - a.timestamp));
     } catch {}
   };
 
   useEffect(() => {
     if (isOpen) refreshAll();
-  }, [isOpen]);
+  }, [isOpen, activeChamber]);
 
   const addRule = async () => {
     if (!newRule.trigger || !newRule.constraint) return;
@@ -74,7 +79,12 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
 
   const clearAllChambers = async () => {
     const db = await engine.dbPromise;
-    await db.clear("chambers");
+    const all = await db.getAll("chambers");
+    for (const t of all) {
+      if (t.chamberId === activeChamber) {
+        await db.delete("chambers", t.id);
+      }
+    }
     refreshAll();
   };
 
@@ -121,25 +131,21 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
     reader.onload = async (event) => {
       try {
         const data = JSON.parse(event.target?.result as string);
-        
         const db = await engine.dbPromise;
         if (data.chambers && Array.isArray(data.chambers)) {
           for (const chamber of data.chambers) {
             await db.put("chambers", chamber);
           }
         }
-
         if (data.dnaRules && Array.isArray(data.dnaRules)) {
           for (const rule of data.dnaRules) {
             await vault.saveDNARule(rule);
           }
         }
-
         if (data.apiKeys) {
           if (data.apiKeys.openRouterKey) localStorage.setItem("openRouterKey", data.apiKeys.openRouterKey);
           if (data.apiKeys.googleAiKey) localStorage.setItem("googleAiKey", data.apiKeys.googleAiKey);
         }
-
         alert("Backup imported successfully!");
         refreshAll();
       } catch (err) {
@@ -165,10 +171,10 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
               onClick={exportBackup} 
               className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-slate-400 hover:text-indigo-400 hover:bg-slate-800 rounded transition-colors"
             >
-              <Download size={12} /> Export Backup (.json)
+              <Download size={12} /> Export
             </button>
             <label className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-medium text-slate-400 hover:text-indigo-400 hover:bg-slate-800 rounded transition-colors cursor-pointer">
-              <Upload size={12} /> Import Backup (.json)
+              <Upload size={12} /> Import
               <input type="file" accept=".json" onChange={importBackup} className="hidden" />
             </label>
             <button onClick={onClose} className="p-2 hover:bg-slate-800 rounded-lg text-slate-400 ml-2">
@@ -177,22 +183,79 @@ export const MemoryVaultDrawer: React.FC<{ isOpen: boolean; onClose: () => void 
           </div>
         </div>
 
+        {/* Workspace Switcher Bar */}
+        <div className="p-3 bg-slate-950 border-b border-slate-800 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono uppercase text-indigo-400 tracking-wider flex items-center gap-1">
+              <Layers size={12} /> Active Workspace
+            </span>
+            <div className="flex items-center gap-1">
+              <input
+                type="text"
+                placeholder="New workspace..."
+                value={newWorkspaceName}
+                onChange={e => setNewWorkspaceName(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' && newWorkspaceName.trim()) {
+                    addChamber(newWorkspaceName.trim());
+                    setNewWorkspaceName('');
+                  }
+                }}
+                className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-slate-200 outline-none focus:border-indigo-500 w-32"
+              />
+              <button
+                onClick={() => {
+                  if (newWorkspaceName.trim()) {
+                    addChamber(newWorkspaceName.trim());
+                    setNewWorkspaceName('');
+                  }
+                }}
+                className="p-1 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs"
+                title="Create Workspace"
+              >
+                <Plus size={14} />
+              </button>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            {chambersList.map(ch => (
+              <div key={ch} className="flex items-center gap-1">
+                <button
+                  onClick={() => setActiveChamber(ch)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${activeChamber === ch ? 'bg-indigo-600 text-white shadow' : 'bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-slate-200'}`}
+                >
+                  {ch}
+                </button>
+                {chambersList.length > 1 && (
+                  <button
+                    onClick={() => removeChamber(ch)}
+                    className="text-slate-600 hover:text-red-400 text-xs px-0.5"
+                    title="Remove Workspace"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
         <div className="flex-1 overflow-auto p-4 space-y-6">
           {/* Verbatim Memory Chambers */}
           <section>
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-xs font-bold uppercase text-indigo-400 tracking-widest flex items-center gap-1.5">
-                <MessageSquare size={13} /> Verbatim Chambers ({turns.length})
+                <MessageSquare size={13} /> {activeChamber} Chambers ({turns.length})
               </h3>
               {turns.length > 0 && (
                 <button onClick={clearAllChambers} className="text-[11px] text-red-400 hover:text-red-300 underline">
-                  Purge All Chambers
+                  Purge Active Chamber
                 </button>
               )}
             </div>
             {turns.length === 0 ? (
               <div className="p-4 rounded-lg bg-slate-950/60 border border-slate-800 text-xs text-slate-500 italic">
-                Every prompt and generated portal will be permanently archived word-for-word here.
+                No saved portal turns in "{activeChamber}". Generated portals will be archived here.
               </div>
             ) : (
               <div className="space-y-2.5">

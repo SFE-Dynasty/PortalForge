@@ -35,7 +35,6 @@ class PortalEngine {
 
   private cleanPartialHtml(raw: string): string {
     let cleaned = raw.replace(/^```html\s*/i, "").replace(/```$/g, "");
-    // Strip <script>...</script> or unclosed <script... during partial streaming to avoid syntax errors
     cleaned = cleaned.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "");
     cleaned = cleaned.replace(/<script\b[^>]*$/gi, "");
     return cleaned;
@@ -174,10 +173,12 @@ class PortalEngine {
     return fullText;
   }
 
-    public async getCommsHistory(): Promise<{ sender: 'user' | 'copilot'; text: string }[]> {
+  public async getCommsHistory(): Promise<{ sender: 'user' | 'copilot'; text: string }[]> {
     const db = await this.dbPromise;
+    const activeChamber = useStore.getState().activeChamber;
+    const commsKey = "Comms::" + activeChamber;
     const all: MemoryTurn[] = await db.getAll("chambers");
-    const comms = all.filter((t) => t.chamberId === "Comms Thread").sort((a, b) => a.timestamp - b.timestamp);
+    const comms = all.filter((t) => t.chamberId === commsKey).sort((a, b) => a.timestamp - b.timestamp);
     const msgs: { sender: 'user' | 'copilot'; text: string }[] = [];
     for (const turn of comms) {
       msgs.push({ sender: "user", text: turn.userPrompt });
@@ -188,9 +189,11 @@ class PortalEngine {
 
   public async clearCommsHistory(): Promise<void> {
     const db = await this.dbPromise;
+    const activeChamber = useStore.getState().activeChamber;
+    const commsKey = "Comms::" + activeChamber;
     const all: MemoryTurn[] = await db.getAll("chambers");
     for (const turn of all) {
-      if (turn.chamberId === "Comms Thread") {
+      if (turn.chamberId === commsKey) {
         await db.delete("chambers", turn.id);
       }
     }
@@ -199,7 +202,9 @@ class PortalEngine {
   public async chatOnly(message: string): Promise<string> {
     const trimmed = message.trim();
     if (!trimmed) return "";
-    const { googleAiKey, openRouterKey } = useStore.getState();
+    const { googleAiKey, openRouterKey, activeChamber } = useStore.getState();
+    const commsKey = "Comms::" + activeChamber;
+
     if ((!googleAiKey || googleAiKey.trim().length <= 10) && (!openRouterKey || openRouterKey.trim().length <= 10)) {
       return "Please open **Settings** (top-right gear icon) and paste your Google AI Studio or OpenRouter API key so I can reply.";
     }
@@ -208,13 +213,13 @@ class PortalEngine {
     allTurns.sort((a, b) => a.timestamp - b.timestamp);
 
     const recentComms = allTurns
-      .filter((t) => t.chamberId === "Comms Thread")
+      .filter((t) => t.chamberId === commsKey)
       .slice(-6)
       .map((t) => "USER: " + t.userPrompt + "\nCO-PILOT: " + t.assistantHtml)
       .join("\n---\n");
 
     const recentPortals = allTurns
-      .filter((t) => t.chamberId !== "Comms Thread")
+      .filter((t) => t.chamberId === activeChamber)
       .slice(-3)
       .map((t) => "PORTAL BUILD: " + t.userPrompt)
       .join("\n");
@@ -253,7 +258,7 @@ class PortalEngine {
 
     await db.put("chambers", {
       id: "comms_" + Date.now(),
-      chamberId: "Comms Thread",
+      chamberId: commsKey,
       timestamp: Date.now(),
       userPrompt: trimmed,
       assistantHtml: cleanReply,
@@ -271,12 +276,10 @@ class PortalEngine {
         return this.getConversationalResponse(trimmedInput);
       }
 
-      const { googleAiKey, openRouterKey } = useStore.getState();
+      const { googleAiKey, openRouterKey, activeChamber } = useStore.getState();
 
       this.updateStatus("intent", "Phase 1/4: Loading Verbatim Memory Chambers & DNA...");
-      
       this.updateStatus("ux", "Phase 2/4: Harmonizing Glassmorphic 60fps UX...");
-      
       this.updateStatus("sentinel", "Phase 3/4: Pre-Flight Sentinel Hardening & Connecting Brain...");
 
       const db = await this.dbPromise;
@@ -284,14 +287,14 @@ class PortalEngine {
       if (turns.length === 0) {
         const oldSkills = await db.getAll("skills");
         for (const sk of oldSkills) {
-          const migrated: MemoryTurn = { id: sk.id, chamberId: "Primary Chamber", timestamp: sk.timestamp || Date.now(), userPrompt: sk.promptTemplate, assistantHtml: sk.logicChain?.[0] || "" };
+          const migrated: MemoryTurn = { id: sk.id, chamberId: activeChamber, timestamp: sk.timestamp || Date.now(), userPrompt: sk.promptTemplate, assistantHtml: sk.logicChain?.[0] || "" };
           if (!input.startsWith("The following HTML portal encountered a runtime error")) await db.put("chambers", migrated);
         }
         turns = await db.getAll("chambers");
       }
-      const portalTurns = turns.filter((t) => t.chamberId !== "Comms Thread").sort((a, b) => a.timestamp - b.timestamp);
-      const recentHistory = portalTurns.slice(-5).map((t) => "USER: " + t.userPrompt + "\nBUILD_SUMMARY: [Saved Portal " + t.assistantHtml.length + " bytes]").join("\n---\n");
-      const latestPortal = portalTurns.length > 0 ? portalTurns[portalTurns.length - 1].assistantHtml : "";
+      const chamberTurns = turns.filter((t) => t.chamberId === activeChamber).sort((a, b) => a.timestamp - b.timestamp);
+      const recentHistory = chamberTurns.slice(-5).map((t) => "USER: " + t.userPrompt + "\nBUILD_SUMMARY: [Saved Portal " + t.assistantHtml.length + " bytes]").join("\n---\n");
+      const latestPortal = chamberTurns.length > 0 ? chamberTurns[chamberTurns.length - 1].assistantHtml : "";
 
       let dnaBlock = "";
       try {
@@ -315,7 +318,6 @@ class PortalEngine {
 
       let rawOutput = "";
 
-      // Fallback Chain: gemma-4-31b-it -> gemini-3.5-flash-lite -> gemini-2.5-flash-lite -> OpenRouter Free
       if (googleAiKey && googleAiKey.trim().length > 10) {
         const googleModels = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-31b-it"];
         let lastError: any = null;
@@ -344,7 +346,6 @@ class PortalEngine {
       const cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
       this.updateStatus("render", "Portal live (" + cleanHtml.length + " bytes)");
 
-      // Extract copilot voice summary and always dispatch copilot-speak event
       const match = cleanHtml.match(/<div[^>]*id=["']copilot-voice-summary["'][^>]*>([\s\S]*?)<\/div>/i);
       if (match && match[1]) {
         const summaryText = match[1].replace(/<[^>]*>/g, "").trim();
@@ -355,7 +356,9 @@ class PortalEngine {
 
       const id = "mem_" + Date.now();
       await db.put("skills", { id: "skill_" + Date.now(), name: input.slice(0, 32), promptTemplate: input, logicChain: [cleanHtml], successRate: 1.0, timestamp: Date.now() });
-      if (!input.startsWith("The following HTML portal encountered a runtime error")) await db.put("chambers", { id, chamberId: "Primary Chamber", timestamp: Date.now(), userPrompt: input, assistantHtml: cleanHtml });
+      if (!input.startsWith("The following HTML portal encountered a runtime error")) {
+        await db.put("chambers", { id, chamberId: activeChamber, timestamp: Date.now(), userPrompt: input, assistantHtml: cleanHtml });
+      }
 
       return cleanHtml;
     } catch (error: any) {
