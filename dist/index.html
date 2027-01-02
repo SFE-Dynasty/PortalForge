@@ -467,6 +467,60 @@ ${x}`:"")+ve;f(""),X("user",`[Forge Portal] ${ae}`);try{const Q=await Ht.execute
             this._future = [];
           } catch {}
         },
+        solveLinear(A, b) {
+          const n = Array.isArray(b) ? b.length : 0;
+          if (!n || !Array.isArray(A) || A.length !== n) return null;
+          const M = A.map((row, i) => [...row.map(Number), Number(b[i])]);
+          for (let i = 0; i < n; i++) {
+            let maxRow = i;
+            for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[maxRow][i])) maxRow = k;
+            [M[i], M[maxRow]] = [M[maxRow], M[i]];
+            if (Math.abs(M[i][i]) < 1e-12) return null;
+            for (let k = i + 1; k < n; k++) {
+              const f = M[k][i] / M[i][i];
+              for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j];
+            }
+          }
+          const x = new Array(n).fill(0);
+          for (let i = n - 1; i >= 0; i--) {
+            let sum = M[i][n];
+            for (let j = i + 1; j < n; j++) sum -= M[i][j] * x[j];
+            x[i] = sum / M[i][i];
+          }
+          return x;
+        },
+        correlate(xs, ys) {
+          if (!Array.isArray(xs) || !Array.isArray(ys) || xs.length !== ys.length || xs.length < 2) return 0;
+          const n = xs.length;
+          const mx = xs.reduce((a, b) => a + Number(b), 0) / n;
+          const my = ys.reduce((a, b) => a + Number(b), 0) / n;
+          let num = 0, dx2 = 0, dy2 = 0;
+          for (let i = 0; i < n; i++) {
+            const dx = Number(xs[i]) - mx, dy = Number(ys[i]) - my;
+            num += dx * dy; dx2 += dx * dx; dy2 += dy * dy;
+          }
+          return (dx2 && dy2) ? +(num / Math.sqrt(dx2 * dy2)).toFixed(4) : 0;
+        },
+        toggleHud() {
+          const existing = document.getElementById('pf-perf-hud');
+          if (existing) { existing.remove(); return; }
+          const hud = document.createElement('div');
+          hud.id = 'pf-perf-hud';
+          hud.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:9996;padding:6px 12px;border-radius:999px;background:rgba(15,23,42,0.88);backdrop-filter:blur(12px);border:1px solid rgba(99,102,241,0.4);color:#a5b4fc;font-family:monospace;font-size:11px;pointer-events:none;box-shadow:0 10px 25px rgba(0,0,0,0.5);';
+          document.body.appendChild(hud);
+          let frames = 0, last = performance.now(), fps = 60;
+          const tick = (now) => {
+            if (!document.body.contains(hud)) return;
+            frames++;
+            if (now - last >= 500) {
+              fps = Math.round((frames * 1000) / (now - last));
+              frames = 0; last = now;
+              hud.textContent = 'PF KERNEL • ' + fps + ' FPS | State Keys: ' + Object.keys(window.PF.state).length + ' | Undo Depth: ' + window.PF._hist.length;
+            }
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        },
         optimize(candidates, objectiveFn, constraintFn) {
           if (!Array.isArray(candidates) || candidates.length === 0) return null;
           let best = null, bestScore = -Infinity, feasibleCount = 0;
@@ -1333,6 +1387,9 @@ void main(){vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);for(float i=1.;i<5.;i++)
                 renderCmdKResults('');
                 input.focus();
               }
+            } else if (e.altKey && e.code === 'KeyP') {
+              e.preventDefault();
+              window.PF.toggleHud();
             } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z' && !['INPUT','TEXTAREA'].includes(document.activeElement?.tagName || '')) {
               e.preventDefault();
               if (e.shiftKey) window.PF.redo(); else window.PF.undo();
