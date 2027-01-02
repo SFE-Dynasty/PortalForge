@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -126,12 +126,14 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         if (repairCountRef.current < 1) {
           repairCountRef.current += 1;
           try {
-            const fixedHtml = await engine.execute(
-              `Fix this runtime error: "${error}". Return ONLY the complete fixed HTML.\n\n${currentHtml}`
+            const fixedHtml = await engine.patchPortal(
+              currentHtml,
+              `Fix this runtime error: "${error}".`
             );
             if (fixedHtml && !fixedHtml.includes('Pipeline Diagnostic Notice')) {
               setCurrentHtml(fixedHtml);
               setForgingChars(null);
+              setRenderKey(k => k + 1);
             }
           } catch (e) {
             console.warn('Silent auto-repair skipped:', e);
@@ -223,6 +225,31 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       addMessage('copilot', `Error: ${err?.message || 'Unknown error'}`);
     } finally {
       setForgingChars(null);
+      setDroppedFileContent(null);
+    }
+  };
+
+  const handlePatchAction = async () => {
+    const fallbackTopic = [...messages].reverse().find(m => m.sender === 'user')?.text || "";
+    const rawTopic = chatInput.trim() || fallbackTopic;
+    if (!rawTopic) return;
+    setChatInput('');
+    addMessage('user', `[Patch Portal] ${rawTopic}`);
+
+    try {
+      const reply = await engine.patchPortal(currentHtml, rawTopic);
+      if (reply && !reply.includes('Pipeline Diagnostic Notice')) {
+        setCurrentHtml(reply);
+        setForgingChars(null);
+        setRenderKey(k => k + 1);
+        setIsChatOpen(false);
+        addMessage('copilot', 'Portal successfully patched in place.');
+      } else {
+        addMessage('copilot', 'Failed to apply portal patch.');
+      }
+    } catch (err: any) {
+      addMessage('copilot', `Patch Error: ${err?.message || 'Unknown error'}`);
+    } finally {
       setDroppedFileContent(null);
     }
   };
@@ -417,13 +444,19 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
                 <div className="flex items-center gap-2">
                   <button
                     onClick={handleSendChat}
-                    className="flex-1 py-1.5 px-3 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors border border-slate-700"
+                    className="flex-1 py-1.5 px-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-colors border border-slate-700"
                   >
                     <Send size={12} /> Send
                   </button>
                   <button
+                    onClick={handlePatchAction}
+                    className="flex-1 py-1.5 px-2 bg-indigo-950 hover:bg-indigo-900 text-indigo-300 rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-colors border border-indigo-500/40"
+                  >
+                    <Zap size={12} /> Patch
+                  </button>
+                  <button
                     onClick={handleForgeAction}
-                    className="flex-1 py-1.5 px-3 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1.5 transition-colors shadow-lg shadow-indigo-600/20"
+                    className="flex-1 py-1.5 px-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-lg text-xs font-medium flex items-center justify-center gap-1 transition-colors shadow-lg shadow-indigo-600/20"
                   >
                     <Wrench size={12} /> Forge
                   </button>

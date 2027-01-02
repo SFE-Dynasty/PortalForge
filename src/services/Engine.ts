@@ -60,7 +60,7 @@ class PortalEngine {
     <div class="flex flex-col gap-1">
       <div class="text-[10px] font-bold uppercase tracking-widest text-indigo-400 opacity-70">System Response</div>
       <div class="text-sm text-slate-200 leading-relaxed">${message}</div>
-    </div>`;
+    `;
   }
 
   private async streamFromOpenRouter(apiKey: string, systemPrompt: string, userPrompt: string): Promise<string> {
@@ -267,6 +267,72 @@ class PortalEngine {
     const spokenText = cleanReply.replace(/[#*`_>-]+/g, " ").replace(/\s+/g, " ").trim();
     window.dispatchEvent(new CustomEvent("copilot-speak", { detail: spokenText }));
     return cleanReply;
+  }
+
+  public async patchPortal(currentHtml: string, patchRequest: string): Promise<string> {
+    try {
+      const trimmed = patchRequest.trim();
+      if (!trimmed) return currentHtml;
+
+      const { googleAiKey, openRouterKey, activeChamber } = useStore.getState();
+      this.updateStatus("intent", "Surgically patching portal...");
+
+      const db = await this.dbPromise;
+      let turns: MemoryTurn[] = await db.getAll("chambers");
+      const chamberTurns = turns.filter((t) => t.chamberId === activeChamber).sort((a, b) => a.timestamp - b.timestamp);
+      const latestTurn = chamberTurns.length > 0 ? chamberTurns[chamberTurns.length - 1] : null;
+
+      const systemPrompt = "You are PortalForge surgical patch engine. Your task is to modify the provided HTML portal by applying ONLY the requested patch, fix, or enhancement. Keep all existing working mechanics, styles, and scripts intact. Return ONLY valid, self-contained HTML (using Tailwind classes and inline <script> for interactivity). Do NOT wrap output in markdown fences or include text outside HTML.";
+
+      const userPrompt = `EXISTING PORTAL HTML:\n${currentHtml}\n\nPATCH / FIX REQUEST:\n${trimmed}`;
+
+      let rawOutput = "";
+      if (googleAiKey && googleAiKey.trim().length > 10) {
+        const googleModels = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-31b-it"];
+        let lastError: any = null;
+        for (const model of googleModels) {
+          try {
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, userPrompt, model);
+            lastError = null;
+            break;
+          } catch (err) {
+            lastError = err;
+          }
+        }
+        if (lastError) {
+          if (openRouterKey && openRouterKey.trim().length > 10) {
+            rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, userPrompt);
+          } else {
+            throw lastError;
+          }
+        }
+      } else if (openRouterKey && openRouterKey.trim().length > 10) {
+        rawOutput = await this.streamFromOpenRouter(openRouterKey, systemPrompt, userPrompt);
+      } else {
+        throw new Error("No valid API keys found.");
+      }
+
+      const cleanHtml = rawOutput.replace(/^```html\s*/i, "").replace(/```$/g, "").trim();
+      this.updateStatus("render", "Portal patched (" + cleanHtml.length + " bytes)");
+
+      if (latestTurn) {
+        await db.put("chambers", {
+          ...latestTurn,
+          timestamp: Date.now(),
+          userPrompt: latestTurn.userPrompt + " [Patched: " + trimmed + "]",
+          assistantHtml: cleanHtml,
+        });
+      } else {
+        const id = "mem_" + Date.now();
+        await db.put("chambers", { id, chamberId: activeChamber, timestamp: Date.now(), userPrompt: trimmed, assistantHtml: cleanHtml });
+      }
+
+      return cleanHtml;
+    } catch (error: any) {
+      return currentHtml;
+    } finally {
+      setTimeout(() => this.updateStatus("idle", ""), 600);
+    }
   }
 
   public async execute(input: string): Promise<string> {
