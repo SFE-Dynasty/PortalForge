@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap, Search } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap, Search, Crosshair } from 'lucide-react';
 import { engine } from '../services/Engine';
 import { useStore } from '../store/useStore';
 
@@ -60,6 +60,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [droppedFileContent, setDroppedFileContent] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [useDeepSearch, setUseDeepSearch] = useState(false);
+  const [isInspecting, setIsInspecting] = useState(false);
   const [liveAppState, setLiveAppState] = useState<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -155,6 +156,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     const handleMessage = async (event: MessageEvent) => {
       if (event.data?.type === 'PF_STATE_SYNC') {
         setLiveAppState(event.data.state);
+      }
+      if (event.data?.type === 'PF_ELEMENT_PICKED') {
+        setIsInspecting(false);
+        setIsChatOpen(true);
+        setChatInput(`Target Element [${event.data.tag}]: `);
+        addMessage('copilot', `**Component Locked:** \`${event.data.tag}\` — describe the exact upgrade or fix you want and click **Patch**.`);
       }
       if (event.data?.type === 'PF_IN_APP_AI' && event.data.prompt) {
         setIsChatOpen(true);
@@ -410,6 +417,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           this.evalFormulas();
           this.evalStatusRules();
           this.setupCmdK();
+          this.setupInspector();
           this.sync();
         },
         _hist: [],
@@ -603,6 +611,18 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             res = Object.values(map);
           }
           return opts.limit ? res.slice(0, opts.limit) : res;
+        },
+        runWorker(computeFn, payload) {
+          return new Promise((resolve, reject) => {
+            try {
+              const code = 'self.onmessage = async (e) => { try { const fn = (' + computeFn.toString() + '); const res = await fn(e.data); self.postMessage({ ok: true, res }); } catch (err) { self.postMessage({ ok: false, err: err.message }); } };';
+              const url = URL.createObjectURL(new Blob([code], { type: 'application/javascript' }));
+              const w = new Worker(url);
+              w.onmessage = (e) => { w.terminate(); URL.revokeObjectURL(url); e.data.ok ? resolve(e.data.res) : reject(new Error(e.data.err)); };
+              w.onerror = (err) => { w.terminate(); URL.revokeObjectURL(url); reject(err); };
+              w.postMessage(payload);
+            } catch (e) { reject(e); }
+          });
         },
         simulate(stepFn, iterations = 400) {
           const out = [];
@@ -853,6 +873,40 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             });
           }
         },
+        setupInspector() {
+          let active = false;
+          const box = document.createElement('div');
+          box.style.cssText = 'display:none;position:fixed;pointer-events:none;z-index:9998;border:2px solid #818cf8;background:rgba(99,102,241,0.12);border-radius:6px;transition:all 0.08s ease;';
+          document.body.appendChild(box);
+          window.addEventListener('message', (e) => {
+            if (e.data?.type === 'PF_TOGGLE_INSPECT') {
+              active = !!e.data.enabled;
+              if (!active) box.style.display = 'none';
+            }
+          });
+          document.addEventListener('pointermove', (e) => {
+            if (!active) return;
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            if (!el || el === box || el === document.body || el === document.documentElement) return;
+            const r = el.getBoundingClientRect();
+            box.style.display = 'block';
+            box.style.left = r.left + 'px';
+            box.style.top = r.top + 'px';
+            box.style.width = r.width + 'px';
+            box.style.height = r.height + 'px';
+          }, true);
+          document.addEventListener('click', (e) => {
+            if (!active) return;
+            e.preventDefault();
+            e.stopPropagation();
+            const el = document.elementFromPoint(e.clientX, e.clientY);
+            if (!el || el === box) return;
+            active = false;
+            box.style.display = 'none';
+            const tag = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (el.className && typeof el.className === 'string' ? '.' + el.className.trim().split(/\s+/).slice(0,2).join('.') : '');
+            window.parent.postMessage({ type: 'PF_ELEMENT_PICKED', tag, snippet: el.outerHTML.slice(0, 600) }, '*');
+          }, true);
+        },
         setupCmdK() {
           if (document.getElementById('pf-cmdk-modal')) return;
           const modal = document.createElement('div');
@@ -994,6 +1048,21 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           )}
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              const next = !isInspecting;
+              setIsInspecting(next);
+              iframeRef.current?.contentWindow?.postMessage({ type: 'PF_TOGGLE_INSPECT', enabled: next }, '*');
+            }}
+            className={`flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg border transition-colors ${
+              isInspecting
+                ? 'bg-indigo-600 text-white border-indigo-400 shadow-lg shadow-indigo-600/30'
+                : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'
+            }`}
+            title="Point-and-Click Component Inspector"
+          >
+            <Crosshair size={12} /> {isInspecting ? 'Click Element...' : 'Inspect'}
+          </button>
           <button
             onClick={handlePinSnapshot}
             className="flex items-center gap-1 text-slate-300 hover:text-indigo-300 text-[10px] bg-slate-800 px-2 py-1 rounded transition-colors"
