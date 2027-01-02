@@ -410,6 +410,93 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
         sync() {
           window.parent.postMessage({ type: 'PF_STATE_SYNC', state: this.state }, '*');
         },
+        createMasterBus(ctx) {
+          const shaper = ctx.createWaveShaper();
+          const curve = new Float32Array(256);
+          for (let i = 0; i < 256; i++) {
+            const x = (i * 2) / 256 - 1;
+            curve[i] = Math.tanh(x * 1.4);
+          }
+          shaper.curve = curve;
+          const comp = ctx.createDynamicsCompressor();
+          comp.threshold.value = -10;
+          comp.knee.value = 12;
+          comp.ratio.value = 6;
+          comp.attack.value = 0.003;
+          comp.release.value = 0.18;
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+          shaper.connect(comp);
+          comp.connect(analyser);
+          analyser.connect(ctx.destination);
+          return { input: shaper, compressor: comp, analyser };
+        },
+        exportWav(buffer, filename = 'portalforge-master.wav') {
+          const numCh = buffer.numberOfChannels;
+          const len = buffer.length * numCh * 2 + 44;
+          const ab = new ArrayBuffer(len);
+          const view = new DataView(ab);
+          const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+          writeStr(0, 'RIFF');
+          view.setUint32(4, len - 8, true);
+          writeStr(8, 'WAVE');
+          writeStr(12, 'fmt ');
+          view.setUint32(16, 16, true);
+          view.setUint16(20, 1, true);
+          view.setUint16(22, numCh, true);
+          view.setUint32(24, buffer.sampleRate, true);
+          view.setUint32(28, buffer.sampleRate * numCh * 2, true);
+          view.setUint16(32, numCh * 2, true);
+          view.setUint16(34, 16, true);
+          writeStr(36, 'data');
+          view.setUint32(40, buffer.length * numCh * 2, true);
+          let offset = 44;
+          for (let i = 0; i < buffer.length; i++) {
+            for (let ch = 0; ch < numCh; ch++) {
+              const s = Math.max(-1, Math.min(1, buffer.getChannelData(ch)[i]));
+              view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+              offset += 2;
+            }
+          }
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([ab], { type: 'audio/wav' }));
+          a.download = filename;
+          a.click();
+        },
+        exportFile(data, filename = 'portalforge-export.json', type = 'application/json') {
+          let content = '';
+          if (filename.endsWith('.csv') && Array.isArray(data) && data.length > 0) {
+            const keys = Object.keys(data[0]);
+            content = [keys.join(','), ...data.map(r => keys.map(k => JSON.stringify(r[k] ?? '')).join(','))].join('\n');
+            type = 'text/csv';
+          } else {
+            content = typeof data === 'string' ? data : JSON.stringify(data, null, 2);
+          }
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([content], { type }));
+          a.download = filename;
+          a.click();
+        },
+        drawSparkline(canvasOrId, values, color = '#818cf8') {
+          const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
+          if (!c || !c.getContext || !Array.isArray(values) || values.length < 2) return;
+          const ctx = c.getContext('2d');
+          const w = c.width || c.clientWidth || 300;
+          const h = c.height || c.clientHeight || 80;
+          c.width = w; c.height = h;
+          ctx.clearRect(0, 0, w, h);
+          const min = Math.min(...values), max = Math.max(...values);
+          const span = (max - min) || 1;
+          ctx.beginPath();
+          values.forEach((v, i) => {
+            const x = (i / (values.length - 1)) * w;
+            const y = h - ((v - min) / span) * (h * 0.8) - h * 0.1;
+            if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          });
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        },
         _streams: [],
         connectStream(source, intervalMs = 1500) {
           const id = setInterval(async () => {
