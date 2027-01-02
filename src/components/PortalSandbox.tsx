@@ -638,6 +638,50 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           }
           return opts.limit ? res.slice(0, opts.limit) : res;
         },
+        renderHeatmap(canvasOrId, matrix = []) {
+          const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
+          if (!c || !c.getContext || !Array.isArray(matrix) || matrix.length === 0) return null;
+          const ctx = c.getContext('2d');
+          const rows = matrix.length, cols = Array.isArray(matrix[0]) ? matrix[0].length : 0;
+          if (!cols) return null;
+          const flat = matrix.flat().map(Number).filter(v => !isNaN(v));
+          const min = Math.min(...flat), max = Math.max(...flat), span = (max - min) || 1;
+          const w = c.clientWidth || 420, h = c.clientHeight || 180;
+          c.width = w; c.height = h;
+          const cw = w / cols, ch = h / rows;
+          for (let r = 0; r < rows; r++) {
+            for (let col = 0; col < cols; col++) {
+              const t = Math.max(0, Math.min(1, ((Number(matrix[r][col]) || 0) - min) / span));
+              const red = Math.round(25 + t * 215);
+              const grn = Math.round(185 - Math.abs(t - 0.5) * 180);
+              const blu = Math.round(240 - t * 170);
+              ctx.fillStyle = 'rgba(' + red + ',' + grn + ',' + blu + ',0.88)';
+              ctx.fillRect(col * cw + 1, r * ch + 1, Math.max(1, cw - 2), Math.max(1, ch - 2));
+            }
+          }
+        },
+        morphLayout(mutateFn) {
+          const cards = Array.from(document.querySelectorAll('.pf-card'));
+          const first = new Map(cards.map(el => [el, el.getBoundingClientRect()]));
+          if (typeof mutateFn === 'function') mutateFn();
+          requestAnimationFrame(() => {
+            cards.forEach(el => {
+              const prev = first.get(el);
+              const next = el.getBoundingClientRect();
+              if (!prev || !next.width || !next.height) return;
+              const dx = prev.left - next.left, dy = prev.top - next.top;
+              const sw = prev.width / next.width, sh = prev.height / next.height;
+              if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(sw - 1) < 0.01 && Math.abs(sh - 1) < 0.01) return;
+              el.style.transition = 'none';
+              el.style.transformOrigin = 'top left';
+              el.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(' + sw + ',' + sh + ')';
+              requestAnimationFrame(() => {
+                el.style.transition = 'transform 0.36s cubic-bezier(0.22, 1.25, 0.36, 1)';
+                el.style.transform = '';
+              });
+            });
+          });
+        },
         renderTopology(canvasOrId, nodes = [], edges = []) {
           const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
           if (!c || !c.getContext) return null;
