@@ -95,6 +95,10 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   }, []);
 
   useEffect(() => {
+    window.dispatchEvent(new CustomEvent('portal-html-updated', { detail: currentHtml }));
+  }, [currentHtml]);
+
+  useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isChatOpen]);
 

@@ -12,6 +12,11 @@ import { Exporter } from './services/Exporter';
 export default function App() {
   const [pipelineStatus, setPipelineStatus] = useState<('idle' | 'intent' | 'ux' | 'sentinel' | 'render')[]>([]);
   const [payload, setPayload] = useState<any>(null);
+  React.useEffect(() => {
+    const onHtml = (e: any) => setPayload((prev: any) => ({ ...(prev || {}), output: e.detail, timestamp: Date.now() }));
+    window.addEventListener('portal-html-updated', onHtml);
+    return () => window.removeEventListener('portal-html-updated', onHtml);
+  }, []);
   const [output, setOutput] = useState('');
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isVaultOpen, setIsVaultOpen] = useState(false);
