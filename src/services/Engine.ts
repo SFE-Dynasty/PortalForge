@@ -43,14 +43,14 @@ class PortalEngine {
 
   private getConversationalResponse(input: string): string {
     const text = input.toLowerCase().trim();
-    let message = "Hello! I'm the PortalForge Engine. Ready to synthesize some high-craft UX? What are we building today?";
+    let message = "Hey there! I'm the PortalForge Engine. Ready to whip up some awesome UX? What are we building today?";
     
     if (/thanks|thank you/i.test(text)) {
-      message = "You're welcome! I'm glad the portal is working as intended. Let me know if you need any further evolutions.";
+      message = "You're welcome! Glad the portal is working out. Let me know if you need any other tweaks.";
     } else if (/how are you/i.test(text)) {
-      message = "Operating at peak efficiency. All systems nominal. Ready for your next architectural request!";
+      message = "Doing great and ready to build. What's on your mind?";
     } else if (/hi|hello|hey|yo|sup/i.test(text)) {
-      message = "Hey there! I'm ready to forge. What's on your mind?";
+      message = "Hey! I'm ready to forge. What are we making?";
     }
 
     const summaryText = message;
