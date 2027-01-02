@@ -638,6 +638,87 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           }
           return opts.limit ? res.slice(0, opts.limit) : res;
         },
+        renderTopology(canvasOrId, nodes = [], edges = []) {
+          const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
+          if (!c || !c.getContext) return null;
+          const ctx = c.getContext('2d');
+          let alive = true, t = 0, hoverIdx = -1;
+          c.addEventListener('pointermove', (e) => {
+            const r = c.getBoundingClientRect();
+            const mx = e.clientX - r.left, my = e.clientY - r.top;
+            hoverIdx = nodes.findIndex(n => Math.hypot((n.x || 0) * c.width - mx, (n.y || 0) * c.height - my) < 26);
+          });
+          const draw = () => {
+            if (!alive || !document.body.contains(c)) return;
+            const w = c.clientWidth || 480, h = c.clientHeight || 220;
+            if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+            ctx.clearRect(0, 0, w, h);
+            t += 0.015;
+            edges.forEach(([a, b]) => {
+              const na = nodes[a], nb = nodes[b];
+              if (!na || !nb) return;
+              const x1 = na.x * w, y1 = na.y * h, x2 = nb.x * w, y2 = nb.y * h;
+              ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+              ctx.strokeStyle = (hoverIdx === a || hoverIdx === b) ? 'rgba(129,140,248,0.75)' : 'rgba(148,163,184,0.22)';
+              ctx.lineWidth = (hoverIdx === a || hoverIdx === b) ? 2 : 1.2;
+              ctx.stroke();
+              const p = (t % 1);
+              ctx.beginPath();
+              ctx.arc(x1 + (x2 - x1) * p, y1 + (y2 - y1) * p, 2.5, 0, Math.PI * 2);
+              ctx.fillStyle = '#34d399';
+              ctx.fill();
+            });
+            nodes.forEach((n, i) => {
+              const x = n.x * w, y = n.y * h, active = i === hoverIdx;
+              ctx.beginPath(); ctx.arc(x, y, active ? 15 : 12, 0, Math.PI * 2);
+              ctx.fillStyle = active ? 'rgba(99,102,241,0.35)' : 'rgba(15,23,42,0.9)';
+              ctx.fill();
+              ctx.strokeStyle = active ? '#818cf8' : (n.color || '#6366f1');
+              ctx.lineWidth = 2; ctx.stroke();
+              ctx.fillStyle = '#e2e8f0'; ctx.font = '600 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+              ctx.fillText(String(n.label || ('Node ' + (i + 1))), x, y + 26);
+            });
+            requestAnimationFrame(draw);
+          };
+          requestAnimationFrame(draw);
+          return () => { alive = false; };
+        },
+        renderParticles(canvasOrId, count = 42) {
+          const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
+          if (!c || !c.getContext) return null;
+          const ctx = c.getContext('2d');
+          let alive = true, mx = -999, my = -999;
+          c.addEventListener('pointermove', (e) => { const r = c.getBoundingClientRect(); mx = e.clientX - r.left; my = e.clientY - r.top; });
+          c.addEventListener('pointerleave', () => { mx = -999; my = -999; });
+          const pts = Array.from({ length: count }, () => ({ x: Math.random(), y: Math.random(), vx: (Math.random() - 0.5) * 0.002, vy: (Math.random() - 0.5) * 0.002 }));
+          const draw = () => {
+            if (!alive || !document.body.contains(c)) return;
+            const w = c.clientWidth || 480, h = c.clientHeight || 180;
+            if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+            ctx.clearRect(0, 0, w, h);
+            pts.forEach((p, i) => {
+              p.x = (p.x + p.vx + 1) % 1; p.y = (p.y + p.vy + 1) % 1;
+              const px = p.x * w, py = p.y * h;
+              pts.slice(i + 1).forEach(q => {
+                const d = Math.hypot(px - q.x * w, py - q.y * h);
+                if (d < 95) {
+                  ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(q.x * w, q.y * h);
+                  ctx.strokeStyle = 'rgba(99,102,241,' + (1 - d / 95) * 0.28 + ')';
+                  ctx.stroke();
+                }
+              });
+              if (Math.hypot(px - mx, py - my) < 120) {
+                ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(mx, my);
+                ctx.strokeStyle = 'rgba(52,211,153,0.4)'; ctx.stroke();
+              }
+              ctx.beginPath(); ctx.arc(px, py, 2, 0, Math.PI * 2);
+              ctx.fillStyle = '#818cf8'; ctx.fill();
+            });
+            requestAnimationFrame(draw);
+          };
+          requestAnimationFrame(draw);
+          return () => { alive = false; };
+        },
         mountShader(canvasOrId, mode = 'aurora') {
           const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
           if (!c) return null;
