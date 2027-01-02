@@ -429,6 +429,32 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             this._future = [];
           } catch {}
         },
+        optimize(candidates, objectiveFn, constraintFn) {
+          if (!Array.isArray(candidates) || candidates.length === 0) return null;
+          let best = null, bestScore = -Infinity, feasibleCount = 0;
+          for (let i = 0; i < candidates.length; i++) {
+            const c = candidates[i];
+            try {
+              if (constraintFn && !constraintFn(c, this.state)) continue;
+              feasibleCount++;
+              const score = Number(objectiveFn(c, this.state));
+              if (!isNaN(score) && score > bestScore) { bestScore = score; best = c; }
+            } catch {}
+          }
+          return { best, bestScore: best ? bestScore : null, feasibleCount, totalEvaluated: candidates.length };
+        },
+        replayHistory(intervalMs = 300) {
+          const frames = [...this._hist, JSON.stringify(this.state)];
+          let idx = 0;
+          const timer = setInterval(() => {
+            if (idx >= frames.length) { clearInterval(timer); return; }
+            try {
+              this.state = JSON.parse(frames[idx++]);
+              this.bindInputs(); this.evalFormulas(); this.evalStatusRules(); this.sync();
+            } catch {}
+          }, intervalMs);
+          return () => clearInterval(timer);
+        },
         undo() {
           if (this._hist.length === 0) return;
           try {
