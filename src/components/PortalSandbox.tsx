@@ -58,6 +58,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [droppedFileContent, setDroppedFileContent] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [useDeepSearch, setUseDeepSearch] = useState(false);
+  const [liveAppState, setLiveAppState] = useState<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -121,6 +122,9 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
 
   useEffect(() => {
     const handleMessage = async (event: MessageEvent) => {
+      if (event.data?.type === 'PF_STATE_SYNC') {
+        setLiveAppState(event.data.state);
+      }
       if (event.data?.type === 'RUNTIME_ERROR') {
         const error = event.data.error;
         onRuntimeError(error);
@@ -217,7 +221,8 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     if (!chatInput.trim()) return;
     const text = chatInput.trim();
     setChatInput('');
-    const fullText = droppedFileContent ? `Attached File Data:\n${droppedFileContent}\n\nUser Question: ${text}` : text;
+    const stateContext = liveAppState ? `\n\nLive App State Snapshot:\n${JSON.stringify(liveAppState, null, 2)}` : '';
+    const fullText = (droppedFileContent ? `Attached File Data:\n${droppedFileContent}\n\n` : '') + text + stateContext;
     addMessage('user', text);
     try {
       const reply = await engine.chatOnly(fullText, useDeepSearch);
@@ -240,7 +245,8 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     try {
       const recentComms = messages.slice(-4);
       const commsContext = recentComms.map(m => `${m.sender}: ${m.text}`).join('\n');
-      const patchPayload = `User Request: ${rawTopic}\n\nRecent Comms Context:\n${commsContext}`;
+      const stateContext = liveAppState ? `\n\nLive App State Snapshot:\n${JSON.stringify(liveAppState, null, 2)}` : '';
+      const patchPayload = `User Request: ${rawTopic}\n\nRecent Comms Context:\n${commsContext}${stateContext}`;
 
       const reply = await engine.patchPortal(currentHtml, patchPayload);
       if (reply && !reply.includes('Pipeline Diagnostic Notice')) {
@@ -263,7 +269,8 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     const fallbackTopic = [...messages].reverse().find(m => m.sender === 'user')?.text || "";
     const rawTopic = chatInput.trim() || fallbackTopic;
     if (!rawTopic) return;
-    const promptText = `Create a complete, standalone interactive HTML portal with working JavaScript controls for: ${rawTopic}` + (droppedFileContent ? `\n\nDataset / File Context:\n${droppedFileContent}` : '');
+    const stateContext = liveAppState ? `\n\nPrior Live App State Snapshot:\n${JSON.stringify(liveAppState, null, 2)}` : '';
+    const promptText = `Create a complete, standalone interactive HTML portal with working JavaScript controls for: ${rawTopic}` + (droppedFileContent ? `\n\nDataset / File Context:\n${droppedFileContent}` : '') + stateContext;
     setChatInput('');
     addMessage('user', `[Forge Portal] ${rawTopic}`);
 
@@ -299,13 +306,172 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       };
     </script>
     <style>
-      html, body { overflow-y: auto !important; height: auto !important; min-height: 100vh; margin: 0; padding: 0; background: #080B12; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
-      @keyframes forgeFadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-      body > * { animation: forgeFadeUp 0.3s ease-out both; }
+      html, body { overflow-y: auto !important; height: auto !important; min-height: 100vh; margin: 0; padding: 0; background: #080B12; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; content-visibility: auto; }
+      @keyframes pfFadeUp { from { opacity: 0; transform: translateY(12px) scale(0.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+      .pf-flex-shell { display: flex; flex-direction: column; min-height: 100vh; width: 100%; background: radial-gradient(circle at 50% 0%, #1e1b4b 0%, #080b12 75%); }
+      .pf-bento { display: grid; gap: 1rem; }
+      .pf-panel { background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(16px); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 1rem; box-shadow: 0 10px 30px -10px rgba(0,0,0,0.5); }
+      .pf-card { background: rgba(30, 41, 59, 0.5); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 0.75rem; transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1); }
+      .pf-card:hover { border-color: rgba(99, 102, 241, 0.4); transform: translateY(-2px); box-shadow: 0 8px 25px -5px rgba(99, 102, 241, 0.15); }
+      .pf-card.active { border-color: rgba(99, 102, 241, 0.8); background: rgba(49, 46, 129, 0.3); }
+      body > * { animation: pfFadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both; }
     </style>
   </head>
   <body class="bg-slate-950 text-slate-200 min-h-screen w-full">
     ${currentHtml}
+    
+    <!-- window.PF Intelligent Kernel Runtime -->
+    <script>
+      window.PF = {
+        state: {},
+        storageKey: 'PF_State_' + (document.title || 'App'),
+        init() {
+          try {
+            const saved = localStorage.getItem(this.storageKey);
+            if (saved) this.state = JSON.parse(saved);
+          } catch(e) {}
+          
+          this.bindInputs();
+          this.bindTriggers();
+          this.evalFormulas();
+          this.setupCmdK();
+          this.sync();
+        },
+        setState(key, val) {
+          this.state[key] = val;
+          try { localStorage.setItem(this.storageKey, JSON.stringify(this.state)); } catch(e) {}
+          this.bindInputs();
+          this.evalFormulas();
+          this.sync();
+        },
+        sync() {
+          window.parent.postMessage({ type: 'PF_STATE_SYNC', state: this.state }, '*');
+        },
+        bindInputs() {
+          document.querySelectorAll('[data-pf-model]').forEach(el => {
+            const key = el.getAttribute('data-pf-model');
+            if (this.state[key] !== undefined && el.value !== String(this.state[key])) {
+              if (el.type === 'checkbox') el.checked = !!this.state[key];
+              else el.value = this.state[key];
+            }
+            if (!el._pfBound) {
+              el._pfBound = true;
+              el.addEventListener('input', (e) => {
+                const val = el.type === 'checkbox' ? el.checked : el.value;
+                this.setState(key, val);
+              });
+              el.addEventListener('change', (e) => {
+                const val = el.type === 'checkbox' ? el.checked : el.value;
+                this.setState(key, val);
+              });
+            }
+          });
+
+          document.querySelectorAll('[data-pf-bind]').forEach(el => {
+            const key = el.getAttribute('data-pf-bind');
+            if (this.state[key] !== undefined) {
+              el.textContent = this.state[key];
+            }
+          });
+        },
+        bindTriggers() {
+          document.querySelectorAll('[data-pf-trigger]').forEach(el => {
+            if (!el._pfTriggerBound) {
+              el._pfTriggerBound = true;
+              el.addEventListener('click', () => {
+                const targetView = el.getAttribute('data-pf-trigger');
+                document.querySelectorAll('[data-pf-view]').forEach(v => {
+                  if (v.getAttribute('data-pf-view') === targetView) {
+                    v.style.display = '';
+                    v.classList.remove('hidden');
+                  } else {
+                    v.style.display = 'none';
+                    v.classList.add('hidden');
+                  }
+                });
+                document.querySelectorAll('[data-pf-trigger]').forEach(t => {
+                  if (t.getAttribute('data-pf-trigger') === targetView) t.classList.add('active');
+                  else t.classList.remove('active');
+                });
+              });
+            }
+          });
+        },
+        evalFormulas() {
+          document.querySelectorAll('[data-pf-formula]').forEach(el => {
+            const expr = el.getAttribute('data-pf-formula');
+            try {
+              const fn = new Function('state', 'with(state) { return (' + expr + '); }');
+              const res = fn(this.state);
+              if (res !== undefined) el.textContent = res;
+            } catch(e) {}
+          });
+        },
+        setupCmdK() {
+          if (document.getElementById('pf-cmdk-modal')) return;
+          const modal = document.createElement('div');
+          modal.id = 'pf-cmdk-modal';
+          modal.style.cssText = 'display:none;position:fixed;inset:0;z-index:9999;background:rgba(5,8,17,0.8);backdrop-filter:blur(8px);align-items:center;justify-content:center;padding:1rem;';
+          modal.innerHTML = \`<div style="width:100%;max-width:32rem;background:#0f172a;border:1px solid rgba(99,102,241,0.4);border-radius:1rem;box-shadow:0 25px 50px -12px rgba(0,0,0,0.7);overflow:hidden;">
+            <div style="padding:0.75rem 1rem;border-bottom:1px solid rgba(255,255,255,0.08);display:flex;align-items:center;gap:0.5rem;">
+              <span style="color:#818cf8;font-size:12px;font-family:monospace;">PF KERNEL</span>
+              <input id="pf-cmdk-input" type="text" placeholder="Type a view or action..." style="width:100%;background:transparent;border:none;outline:none;color:#f1f5f9;font-size:13px;" />
+            </div>
+            <div id="pf-cmdk-results" style="max-height:16rem;overflow-y:auto;padding:0.5rem;display:flex;flex-direction:column;gap:0.25rem;"></div>
+          </div>\`;
+          document.body.appendChild(modal);
+
+          const input = modal.querySelector('#pf-cmdk-input');
+          const results = modal.querySelector('#pf-cmdk-results');
+
+          window.addEventListener('keydown', (e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+              e.preventDefault();
+              modal.style.display = modal.style.display === 'flex' ? 'none' : 'flex';
+              if (modal.style.display === 'flex') {
+                input.value = '';
+                renderCmdKResults('');
+                input.focus();
+              }
+            } else if (e.key === 'Escape') {
+              modal.style.display = 'none';
+            }
+          });
+
+          modal.addEventListener('click', (e) => {
+            if (e.target === modal) modal.style.display = 'none';
+          });
+
+          const renderCmdKResults = (query) => {
+            results.innerHTML = '';
+            const triggers = Array.from(document.querySelectorAll('[data-pf-trigger]'));
+            const matches = triggers.filter(t => t.textContent.toLowerCase().includes(query.toLowerCase()) || (t.getAttribute('data-pf-trigger') || '').toLowerCase().includes(query.toLowerCase()));
+            
+            if (matches.length === 0) {
+              results.innerHTML = '<div style="padding:0.75rem;color:#64748b;font-size:12px;text-align:center;">No matching views or actions</div>';
+              return;
+            }
+
+            matches.forEach(t => {
+              const item = document.createElement('div');
+              item.style.cssText = 'padding:0.5rem 0.75rem;border-radius:0.5rem;cursor:pointer;font-size:12px;color:#e2e8f0;display:flex;align-items:center;justify-content:between;';
+              item.innerHTML = \`<span>\${t.textContent.trim() || t.getAttribute('data-pf-trigger')}</span><span style="color:#64748b;font-size:10px;font-family:monospace;">View</span>\`;
+              item.onmouseenter = () => item.style.background = 'rgba(99,102,241,0.2)';
+              item.onmouseleave = () => item.style.background = 'transparent';
+              item.onclick = () => {
+                t.click();
+                modal.style.display = 'none';
+              };
+              results.appendChild(item);
+            });
+          };
+
+          input.addEventListener('input', (e) => renderCmdKResults(e.target.value));
+        }
+      };
+      if (document.readyState === 'complete') window.PF.init();
+      else window.addEventListener('DOMContentLoaded', () => window.PF.init());
+    </script>
   </body>
 </html>`;
 
