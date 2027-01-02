@@ -67,31 +67,32 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
     const hasFormula = html.includes('data-pf-formula');
     const hasExpand = html.includes('data-pf-expand');
 
+    const rot = (arr: string[]) => [arr[suggestionKey % arr.length], arr[(suggestionKey + 1) % arr.length]];
     if (genesisMode === 'blueprint') {
-      return [
+      return rot([
         hasExpand ? "Upgrade layout responsiveness with fluid container queries" : "Add collapsible workspace drawer for advanced telemetry",
         hasFormula ? "Incorporate real-time mathematical calculation triggers" : "Integrate dynamic data binding attributes"
-      ];
+      ]);
     } else if (genesisMode === 'security') {
-      return [
+      return rot([
         "Sanitize all active DOM bindings and prevent XSS injection vectors",
         "Enforce strict Content Security Policy headers and input restrictions"
-      ];
+      ]);
     } else if (genesisMode === 'subroutine') {
-      return [
+      return rot([
         hasStatusExpr ? "Optimize reactive state update subroutines" : "Attach comprehensive status expression triggers",
         "Bind asynchronous background worker polling loop"
-      ];
+      ]);
     } else if (genesisMode === 'healing') {
-      return [
+      return rot([
         hasStatusExpr ? "Repair broken event listener bindings" : "Heal malformed DOM attributes and missing status hooks",
         "Reconstruct unclosed script tags and syntax errors"
-      ];
+      ]);
     } else {
-      return [
+      return rot([
         "Bind global DNA constraint rules for all interactive portals",
         "Enforce strict state persistence and vault synchronization"
-      ];
+      ]);
     }
   };
 
