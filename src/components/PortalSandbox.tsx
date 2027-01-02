@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap, Search } from 'lucide-react';
 import { engine } from '../services/Engine';
 
 interface PortalSandboxProps {
@@ -57,6 +57,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [pins, setPins] = useState<{ id: string; name: string; html: string }[]>([]);
   const [droppedFileContent, setDroppedFileContent] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [useDeepSearch, setUseDeepSearch] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
@@ -219,7 +220,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     const fullText = droppedFileContent ? `Attached File Data:\n${droppedFileContent}\n\nUser Question: ${text}` : text;
     addMessage('user', text);
     try {
-      const reply = await engine.chatOnly(fullText);
+      const reply = await engine.chatOnly(fullText, useDeepSearch);
       addMessage('copilot', reply);
     } catch (err: any) {
       addMessage('copilot', `Error: ${err?.message || 'Unknown error'}`);
@@ -393,6 +394,13 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
               <span className="text-xs font-mono font-semibold text-indigo-200 tracking-wider">Co-Pilot Comms</span>
             </div>
             <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+              <button
+                onClick={() => setUseDeepSearch(v => !v)}
+                className={`flex items-center gap-1 text-[10px] px-2 py-1 rounded transition-colors border ${useDeepSearch ? 'bg-indigo-600 text-white border-indigo-400' : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'}`}
+                title="Toggle Deep Search web-grounding"
+              >
+                <Search size={12} /> Deep Search
+              </button>
               {messages.length > 0 && (
                 <button
                   onClick={async () => { await engine.clearCommsHistory(); setMessages([]); }}

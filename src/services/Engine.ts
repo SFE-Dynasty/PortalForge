@@ -116,16 +116,21 @@ class PortalEngine {
     return fullText;
   }
 
-  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemma-4-31b-it"): Promise<string> {
+  private async callGoogleStream(apiKey: string, systemPrompt: string, userPrompt: string, model: string = "gemma-4-31b-it", useSearch: boolean = false): Promise<string> {
     this.updateStatus("sentinel", `Routing via ${model} high-speed engine...`);
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse&key=${apiKey.trim()}`;
+    const bodyObj: any = {
+      contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
+      generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
+    };
+    if (useSearch) {
+      bodyObj.tools = [{ googleSearch: {} }];
+    }
+
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: systemPrompt + "\n\nUser Request:\n" + userPrompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 8192 },
-      }),
+      body: JSON.stringify(bodyObj),
     });
     if (!res.ok || !res.body) throw new Error("Google AI HTTP " + res.status);
 
@@ -134,6 +139,7 @@ class PortalEngine {
     let fullText = "";
     let buffer = "";
     let lastDispatchTime = 0;
+    const groundingSources = new Map<string, string>();
 
     while (true) {
       const { done, value } = await reader.read();
@@ -149,7 +155,17 @@ class PortalEngine {
           if (jsonStr) {
             try {
               const data = JSON.parse(jsonStr);
-              const parts = data.candidates?.[0]?.content?.parts || [];
+              const candidate = data.candidates?.[0];
+              const chunks = candidate?.groundingMetadata?.groundingChunks;
+              if (chunks && Array.isArray(chunks)) {
+                for (const chunk of chunks) {
+                  if (chunk.web?.uri && chunk.web?.title) {
+                    groundingSources.set(chunk.web.uri, chunk.web.title);
+                  }
+                }
+              }
+
+              const parts = candidate?.content?.parts || [];
               for (const pt of parts) {
                 if (!pt.thought && pt.text) {
                   fullText += pt.text;
@@ -166,6 +182,10 @@ class PortalEngine {
           }
         }
       }
+    }
+
+    if (groundingSources.size > 0) {
+      fullText += "\n\n### Verified Sources\n" + Array.from(groundingSources.entries()).map(([uri, title]) => `- [${title}](${uri})`).join("\n");
     }
 
     window.dispatchEvent(new CustomEvent("engine-stream-chunk", { detail: "" }));
@@ -199,7 +219,7 @@ class PortalEngine {
     }
   }
 
-  public async chatOnly(message: string): Promise<string> {
+  public async chatOnly(message: string, useSearch: boolean = false): Promise<string> {
     const trimmed = message.trim();
     if (!trimmed) return "";
     const { googleAiKey, openRouterKey, activeChamber } = useStore.getState();
@@ -224,7 +244,7 @@ class PortalEngine {
       .map((t) => "PORTAL BUILD: " + t.userPrompt)
       .join("\n");
 
-    const chatSystem = [
+    let chatSystem = [
       "You are PortalForge Co-Pilot, a poised, articulate AI architect with warm conversational etiquette.",
       "Format every response like a top-tier executive briefing with crisp visual hierarchy:",
       "1. Start with a concise, bolded 1-sentence core takeaway.",
@@ -233,6 +253,10 @@ class PortalEngine {
       "4. Keep paragraphs short (2-3 sentences max) with blank lines between sections for effortless scanning.",
       "5. Do NOT output raw HTML tags or fenced code blocks unless specifically asked."
     ].join(" ");
+
+    if (useSearch) {
+      chatSystem += " Perform deep technical research focused strictly on low-level protocol specifications, core clearing engines, and raw transmission mechanics while excluding consumer fintech wrappers, retail apps, and generic marketing summaries.";
+    }
 
     const fullPrompt =
       (recentPortals ? "ACTIVE PORTAL CONTEXT:\n" + recentPortals + "\n\n" : "") +
@@ -243,9 +267,16 @@ class PortalEngine {
     if (googleAiKey && googleAiKey.trim().length > 10) {
       for (const gm of ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "gemma-4-31b-it"]) {
         try {
-          reply = await this.callGoogleStream(googleAiKey, chatSystem, fullPrompt, gm);
+          reply = await this.callGoogleStream(googleAiKey, chatSystem, fullPrompt, gm, useSearch);
           if (reply) break;
-        } catch {}
+        } catch {
+          if (useSearch) {
+            try {
+              reply = await this.callGoogleStream(googleAiKey, chatSystem, fullPrompt, gm, false);
+              if (reply) break;
+            } catch {}
+          }
+        }
       }
     }
     if (!reply && openRouterKey && openRouterKey.trim().length > 10) {
@@ -292,7 +323,7 @@ class PortalEngine {
         let lastError: any = null;
         for (const model of googleModels) {
           try {
-            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, userPrompt, model);
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, userPrompt, model, false);
             lastError = null;
             break;
           } catch (err) {
@@ -389,7 +420,7 @@ class PortalEngine {
         let lastError: any = null;
         for (const model of googleModels) {
           try {
-            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, model);
+            rawOutput = await this.callGoogleStream(googleAiKey, systemPrompt, contextualPrompt, model, false);
             lastError = null;
             break;
           } catch (err) {
