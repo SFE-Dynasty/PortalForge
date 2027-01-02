@@ -238,7 +238,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     addMessage('user', `[Patch Portal] ${rawTopic}`);
 
     try {
-      const reply = await engine.patchPortal(currentHtml, rawTopic);
+      const recentComms = messages.slice(-4);
+      const commsContext = recentComms.map(m => `${m.sender}: ${m.text}`).join('\n');
+      const patchPayload = `User Request: ${rawTopic}\n\nRecent Comms Context:\n${commsContext}`;
+
+      const reply = await engine.patchPortal(currentHtml, patchPayload);
       if (reply && !reply.includes('Pipeline Diagnostic Notice')) {
         setCurrentHtml(reply);
         setForgingChars(null);
