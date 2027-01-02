@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap, Search, Crosshair } from 'lucide-react';
+import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap, Search, Crosshair, Compass } from 'lucide-react';
 import { engine } from '../services/Engine';
 import { useStore } from '../store/useStore';
 
@@ -660,6 +660,100 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
             }
           }
         },
+        startTour(customSteps) {
+          const prev = document.getElementById('pf-tour-overlay');
+          if (prev) prev.remove();
+          const targets = Array.isArray(customSteps) && customSteps.length > 0
+            ? customSteps
+            : Array.from(document.querySelectorAll('[data-pf-tour], .pf-card, [data-pf-trigger], canvas')).slice(0, 8).map((el, i) => ({
+                el,
+                title: el.getAttribute('data-pf-tour-title') || el.querySelector('h1,h2,h3,h4,.font-bold')?.textContent?.trim() || ('Module ' + (i + 1)),
+                text: el.getAttribute('data-pf-tour') || (el.tagName === 'CANVAS' ? 'Real-time GPU/Canvas telemetry visualizer synced with live app state.' : el.hasAttribute('data-pf-trigger') ? 'Interactive view trigger — click to switch active module state.' : 'Interactive operational module — hover for 3D tilt, double-click to expand full-width.')
+              }));
+          if (!targets.length) return;
+          let step = 0;
+
+          const overlay = document.createElement('div');
+          overlay.id = 'pf-tour-overlay';
+          overlay.style.cssText = 'position:fixed;inset:0;z-index:9997;pointer-events:none;';
+
+          const spot = document.createElement('div');
+          spot.style.cssText = 'position:fixed;border:2px solid #818cf8;border-radius:14px;box-shadow:0 0 0 9999px rgba(4,6,14,0.76), 0 0 35px rgba(99,102,241,0.55);transition:all 0.38s cubic-bezier(0.22, 1.25, 0.36, 1);pointer-events:none;';
+
+          const card = document.createElement('div');
+          card.style.cssText = 'position:fixed;width:300px;background:rgba(15,23,42,0.96);backdrop-filter:blur(16px);border:1px solid rgba(129,140,248,0.5);border-radius:14px;padding:14px 16px;color:#e2e8f0;font-family:system-ui,-apple-system,sans-serif;box-shadow:0 24px 48px -12px rgba(0,0,0,0.8);transition:all 0.38s cubic-bezier(0.22, 1.25, 0.36, 1);pointer-events:auto;';
+
+          overlay.appendChild(spot);
+          overlay.appendChild(card);
+          document.body.appendChild(overlay);
+
+          const renderStep = () => {
+            const item = targets[step];
+            const el = typeof item.el === 'string' ? document.querySelector(item.el) : item.el;
+            if (!el) { overlay.remove(); return; }
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const r = el.getBoundingClientRect();
+            const pad = 6;
+            spot.style.left = Math.max(4, r.left - pad) + 'px';
+            spot.style.top = Math.max(4, r.top - pad) + 'px';
+            spot.style.width = (r.width + pad * 2) + 'px';
+            spot.style.height = (r.height + pad * 2) + 'px';
+
+            const topPos = (r.bottom + 165 < window.innerHeight) ? (r.bottom + 14) : Math.max(14, r.top - 155);
+            const leftPos = Math.min(window.innerWidth - 316, Math.max(14, r.left));
+            card.style.top = topPos + 'px';
+            card.style.left = leftPos + 'px';
+
+            card.innerHTML = '';
+            const hdr = document.createElement('div');
+            hdr.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:10px;font-family:monospace;color:#818cf8;text-transform:uppercase;letter-spacing:0.06em;';
+            hdr.textContent = 'Interactive Walkthrough • Step ' + (step + 1) + ' / ' + targets.length;
+
+            const ttl = document.createElement('div');
+            ttl.style.cssText = 'font-size:13px;font-weight:700;color:#f8fafc;margin-bottom:4px;';
+            ttl.textContent = item.title;
+
+            const desc = document.createElement('div');
+            desc.style.cssText = 'font-size:11.5px;line-height:1.45;color:#cbd5e1;margin-bottom:12px;';
+            desc.textContent = item.text;
+
+            const nav = document.createElement('div');
+            nav.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;';
+
+            const closeBtn = document.createElement('button');
+            closeBtn.textContent = 'Exit';
+            closeBtn.style.cssText = 'padding:4px 10px;border-radius:7px;background:#1e293b;color:#94a3b8;border:1px solid #334155;font-size:11px;cursor:pointer;';
+            closeBtn.onclick = () => overlay.remove();
+
+            const rightBtns = document.createElement('div');
+            rightBtns.style.cssText = 'display:flex;gap:6px;';
+
+            if (step > 0) {
+              const prevBtn = document.createElement('button');
+              prevBtn.textContent = 'Prev';
+              prevBtn.style.cssText = 'padding:4px 10px;border-radius:7px;background:#1e293b;color:#e2e8f0;border:1px solid #334155;font-size:11px;cursor:pointer;';
+              prevBtn.onclick = () => { step--; renderStep(); };
+              rightBtns.appendChild(prevBtn);
+            }
+
+            const nextBtn = document.createElement('button');
+            nextBtn.textContent = step === targets.length - 1 ? 'Finish' : 'Next →';
+            nextBtn.style.cssText = 'padding:4px 12px;border-radius:7px;background:#4f46e5;color:#fff;border:none;font-size:11px;font-weight:600;cursor:pointer;';
+            nextBtn.onclick = () => {
+              if (step < targets.length - 1) { step++; renderStep(); }
+              else overlay.remove();
+            };
+            rightBtns.appendChild(nextBtn);
+
+            nav.appendChild(closeBtn);
+            nav.appendChild(rightBtns);
+            card.appendChild(hdr);
+            card.appendChild(ttl);
+            card.appendChild(desc);
+            card.appendChild(nav);
+          };
+          renderStep();
+        },
         morphLayout(mutateFn) {
           const cards = Array.from(document.querySelectorAll('.pf-card'));
           const first = new Map(cards.map(el => [el, el.getBoundingClientRect()]));
@@ -1089,6 +1183,9 @@ void main(){vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);for(float i=1.;i<5.;i++)
           box.style.cssText = 'display:none;position:fixed;pointer-events:none;z-index:9998;border:2px solid #818cf8;background:rgba(99,102,241,0.12);border-radius:6px;transition:all 0.08s ease;';
           document.body.appendChild(box);
           window.addEventListener('message', (e) => {
+            if (e.data?.type === 'PF_START_TOUR') {
+              window.PF.startTour();
+            }
             if (e.data?.type === 'PF_TOGGLE_INSPECT') {
               active = !!e.data.enabled;
               if (!active) box.style.display = 'none';
@@ -1258,6 +1355,15 @@ void main(){vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);for(float i=1.;i<5.;i++)
           )}
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              iframeRef.current?.contentWindow?.postMessage({ type: 'PF_START_TOUR' }, '*');
+            }}
+            className="flex items-center gap-1 text-[11px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-indigo-600/30 text-indigo-300 border border-slate-700 hover:border-indigo-500/40 transition-colors"
+            title="Launch GPU Spotlight UX Walkthrough of Active App"
+          >
+            <Compass size={12} /> Tour
+          </button>
           <button
             onClick={() => {
               const next = !isInspecting;
