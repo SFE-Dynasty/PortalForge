@@ -122,17 +122,11 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   }, [currentHtml, pins]);
 
   useEffect(() => {
-    let lastStreamPaint = 0;
     const handleStreamChunk = (e: any) => {
       const chunk = e.detail;
       if (typeof chunk === 'string') {
+        if (chunk.trim().startsWith('{')) return;
         setForgingChars(chunk === "" ? null : chunk.length);
-        const now = Date.now();
-        if (chunk.length > 180 && now - lastStreamPaint > 650) {
-          lastStreamPaint = now;
-          const clean = chunk.replace(/^```html\s*/i, '');
-          setCurrentHtml(clean);
-        }
       }
     };
     const handleRestore = (e: any) => {
@@ -660,6 +654,59 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           comp.connect(analyser);
           analyser.connect(ctx.destination);
           return { input: shaper, compressor: comp, analyser };
+        },
+        _audioCtx: null,
+        _master: null,
+        ensureAudio() {
+          if (!this._audioCtx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            this._audioCtx = new AC();
+            this._master = this.createMasterBus(this._audioCtx);
+          }
+          if (this._audioCtx.state === 'suspended') this._audioCtx.resume();
+          return { ctx: this._audioCtx, out: this._master.input, analyser: this._master.analyser };
+        },
+        playDrum(kind = 'kick', timeOffset = 0) {
+          const { ctx, out } = this.ensureAudio();
+          const t = ctx.currentTime + timeOffset;
+          if (kind === 'kick' || kind === '808') {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(kind === '808' ? 110 : 150, t);
+            osc.frequency.exponentialRampToValueAtTime(kind === '808' ? 38 : 42, t + (kind === '808' ? 0.35 : 0.14));
+            gain.gain.setValueAtTime(0.95, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + (kind === '808' ? 0.55 : 0.22));
+            osc.connect(gain); gain.connect(out);
+            osc.start(t); osc.stop(t + (kind === '808' ? 0.58 : 0.25));
+          } else {
+            const len = Math.floor(ctx.sampleRate * (kind === 'snare' ? 0.18 : 0.06));
+            const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+            const data = buf.getChannelData(0);
+            for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+            const noise = ctx.createBufferSource();
+            noise.buffer = buf;
+            const flt = ctx.createBiquadFilter();
+            flt.type = kind === 'snare' ? 'bandpass' : 'highpass';
+            flt.frequency.value = kind === 'snare' ? 1800 : 7500;
+            const gain = ctx.createGain();
+            gain.gain.setValueAtTime(kind === 'snare' ? 0.65 : 0.32, t);
+            gain.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'snare' ? 0.18 : 0.06));
+            noise.connect(flt); flt.connect(gain); gain.connect(out);
+            noise.start(t);
+          }
+        },
+        playNote(freq = 220, wave = 'triangle', dur = 0.28, timeOffset = 0) {
+          const { ctx, out } = this.ensureAudio();
+          const t = ctx.currentTime + timeOffset;
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = wave;
+          osc.frequency.setValueAtTime(freq, t);
+          gain.gain.setValueAtTime(0.35, t);
+          gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+          osc.connect(gain); gain.connect(out);
+          osc.start(t); osc.stop(t + dur + 0.02);
         },
         exportWav(buffer, filename = 'portalforge-master.wav') {
           const numCh = buffer.numberOfChannels;
