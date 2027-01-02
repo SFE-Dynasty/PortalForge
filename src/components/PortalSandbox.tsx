@@ -156,6 +156,12 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
       if (event.data?.type === 'PF_STATE_SYNC') {
         setLiveAppState(event.data.state);
       }
+      if (event.data?.type === 'PF_IN_APP_AI' && event.data.prompt) {
+        setIsChatOpen(true);
+        const q = String(event.data.prompt);
+        addMessage('user', '[In-App AI Query] ' + q);
+        engine.chatOnly(q, useDeepSearch).then(ans => addMessage('copilot', ans));
+      }
       if (event.data?.type === 'RUNTIME_ERROR') {
         const error = event.data.error;
         onRuntimeError(error);
@@ -503,6 +509,42 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           ctx.strokeStyle = color;
           ctx.lineWidth = 2;
           ctx.stroke();
+        },
+        query(rows, opts = {}) {
+          if (!Array.isArray(rows)) return [];
+          let res = opts.where ? rows.filter(opts.where) : [...rows];
+          if (opts.sortBy) {
+            const k = opts.sortBy, dir = opts.desc ? -1 : 1;
+            res.sort((a, b) => (a[k] > b[k] ? 1 : a[k] < b[k] ? -1 : 0) * dir);
+          }
+          if (opts.groupBy) {
+            const map = {};
+            res.forEach(r => {
+              const g = String(r[opts.groupBy] ?? 'Other');
+              if (!map[g]) map[g] = { [opts.groupBy]: g, count: 0, sum: 0 };
+              map[g].count += 1;
+              if (opts.sumField) map[g].sum += Number(r[opts.sumField] || 0);
+            });
+            res = Object.values(map);
+          }
+          return opts.limit ? res.slice(0, opts.limit) : res;
+        },
+        simulate(stepFn, iterations = 400) {
+          const out = [];
+          for (let i = 0; i < iterations; i++) {
+            try {
+              const v = Number(stepFn(i, this.state));
+              if (!isNaN(v)) out.push(v);
+            } catch {}
+          }
+          if (out.length === 0) return { min: 0, p10: 0, median: 0, mean: 0, p90: 0, max: 0, samples: [] };
+          out.sort((a, b) => a - b);
+          const pick = (q) => out[Math.min(out.length - 1, Math.floor(q * out.length))];
+          const mean = out.reduce((a, b) => a + b, 0) / out.length;
+          return { min: out[0], p10: pick(0.1), median: pick(0.5), mean, p90: pick(0.9), max: out[out.length - 1], samples: out.filter((_, idx) => idx % Math.max(1, Math.floor(out.length / 40)) === 0) };
+        },
+        askAi(prompt) {
+          window.parent.postMessage({ type: 'PF_IN_APP_AI', prompt }, '*');
         },
         addRecord(listKey, record, tableContainerId) {
           if (!Array.isArray(this.state[listKey])) this.state[listKey] = [];
