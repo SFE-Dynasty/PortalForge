@@ -99,6 +99,24 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   }, [messages, isChatOpen]);
 
   useEffect(() => {
+    const handleGenesisApply = async (e: any) => {
+      const { proposedHtml, summaryLabel, dnaRule } = e.detail || {};
+      if (proposedHtml) {
+        handlePinSnapshot();
+        setCurrentHtml(proposedHtml);
+        setForgingChars(null);
+        setRenderKey(k => k + 1);
+        try {
+          await engine.commitGenesisLightgate(proposedHtml, summaryLabel || 'Genesis Lightgate Commit', dnaRule);
+        } catch {}
+        addMessage('copilot', `Genesis Lightgate authorized and committed: "${summaryLabel || 'Update'}".`);
+      }
+    };
+    window.addEventListener("genesis-lightgate-apply", handleGenesisApply);
+    return () => window.removeEventListener("genesis-lightgate-apply", handleGenesisApply);
+  }, [currentHtml, pins]);
+
+  useEffect(() => {
     const handleStreamChunk = (e: any) => {
       const chunk = e.detail;
       if (typeof chunk === 'string') {

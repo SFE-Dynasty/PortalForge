@@ -6,8 +6,17 @@ interface WorkbenchProps {
   payload: any;
 }
 
+import { engine } from '../services/Engine';
+
 export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
   const { activeChamber } = useStore();
+  const [activeTab, setActiveTab] = useState<'resolution' | 'genesis'>('resolution');
+  const [genesisMode, setGenesisMode] = useState<'blueprint' | 'security' | 'subroutine' | 'healing' | 'dna'>('blueprint');
+  const [directive, setDirective] = useState('');
+  const [proposal, setProposal] = useState<any>(null);
+  const [isProposing, setIsProposing] = useState(false);
+  const [dnaTrigger, setDnaTrigger] = useState('');
+  const [dnaConstraint, setDnaConstraint] = useState('');
   const [isJsonOpen, setIsJsonOpen] = useState(false);
   const [stats, setStats] = useState({
     bytes: 0,
@@ -54,8 +63,19 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
     <div className="w-[380px] shrink-0 h-full flex flex-col bg-slate-900 border-r border-slate-800">
       <div className="h-10 flex items-center justify-between px-3 border-b border-slate-800 bg-slate-950 text-slate-400 text-xs font-mono uppercase tracking-widest">
         <div className="flex items-center gap-2">
-          <Terminal size={14} />
-          <span>Resolution Inspector</span>
+          <button
+            onClick={() => setActiveTab('resolution')}
+            className={`hover:text-white transition-colors ${activeTab === 'resolution' ? 'text-indigo-400 font-bold underline' : ''}`}
+          >
+            Resolution
+          </button>
+          <span>/</span>
+          <button
+            onClick={() => setActiveTab('genesis')}
+            className={`hover:text-white transition-colors ${activeTab === 'genesis' ? 'text-indigo-400 font-bold underline' : ''}`}
+          >
+            Genesis Lightgate
+          </button>
         </div>
         <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-indigo-950/80 border border-indigo-500/30 text-indigo-300 text-[10px]">
           <Layers size={11} /> {activeChamber}
@@ -63,6 +83,111 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
       </div>
 
       <div className="flex-1 overflow-auto p-4 space-y-4 font-mono text-xs">
+        {activeTab === 'genesis' ? (
+          <div className="space-y-4">
+            <div className="space-y-1.5">
+              <span className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">Lightgate Mode</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['blueprint', 'security', 'subroutine', 'healing', 'dna'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => setGenesisMode(m)}
+                    className={`py-1.5 px-2 rounded text-[10px] uppercase font-bold border transition-colors ${genesisMode === m ? 'bg-indigo-600 text-white border-indigo-400' : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-slate-200'}`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">Directive / Prompt</span>
+              <textarea
+                value={directive}
+                onChange={(e) => setDirective(e.target.value)}
+                placeholder="Describe structural or DNA refinement..."
+                className="w-full h-24 bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-slate-200 outline-none focus:border-indigo-500 resize-none"
+              />
+            </div>
+
+            {genesisMode === 'dna' && (
+              <div className="space-y-2 p-3 bg-slate-950 rounded-xl border border-slate-800">
+                <span className="text-[10px] uppercase text-indigo-400 font-bold tracking-wider">DNA Rule Binding</span>
+                <input
+                  type="text"
+                  placeholder="Trigger (e.g. All Portals)..."
+                  value={dnaTrigger}
+                  onChange={(e) => setDnaTrigger(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 p-2 rounded text-xs outline-none focus:border-indigo-500"
+                />
+                <input
+                  type="text"
+                  placeholder="Constraint / Rule directive..."
+                  value={dnaConstraint}
+                  onChange={(e) => setDnaConstraint(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700 p-2 rounded text-xs outline-none focus:border-indigo-500"
+                />
+              </div>
+            )}
+
+            <button
+              disabled={isProposing || !directive.trim()}
+              onClick={async () => {
+                setIsProposing(true);
+                try {
+                  const currentHtml = typeof payload === 'string' ? payload : (payload?.assistantHtml || '');
+                  const res = await engine.proposeGenesisLightgate(currentHtml, directive, genesisMode);
+                  setProposal(res);
+                } catch (err) {
+                  console.error(err);
+                } finally {
+                  setIsProposing(false);
+                }
+              }}
+              className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-xl font-bold uppercase tracking-wider transition-colors shadow-lg shadow-indigo-600/20"
+            >
+              {isProposing ? 'Synthesizing Proposal...' : 'Stage Blueprint'}
+            </button>
+
+            {proposal && (
+              <div className="p-3.5 bg-slate-950 rounded-xl border border-indigo-500/40 space-y-3">
+                <div className="text-[10px] uppercase text-indigo-300 font-bold tracking-wider">Lightgate Review</div>
+                <div className="space-y-1">
+                  <span className="text-[10px] text-slate-500 uppercase">Explanation</span>
+                  <p className="text-slate-300 text-[11px] leading-relaxed">{proposal.explanation}</p>
+                </div>
+                {proposal.securityAudit && (
+                  <div className="space-y-1">
+                    <span className="text-[10px] text-slate-500 uppercase">Security Audit</span>
+                    <p className="text-amber-300/90 text-[11px] leading-relaxed">{proposal.securityAudit}</p>
+                  </div>
+                )}
+                <div className="flex items-center gap-2 pt-2">
+                  <button
+                    onClick={() => {
+                      const dnaRule = genesisMode === 'dna' && dnaTrigger && dnaConstraint ? { trigger: dnaTrigger, constraint: dnaConstraint } : undefined;
+                      window.dispatchEvent(new CustomEvent('genesis-lightgate-apply', {
+                        detail: { proposedHtml: proposal.proposedHtml, summaryLabel: directive, dnaRule }
+                      }));
+                      setProposal(null);
+                      setDirective('');
+                      setActiveTab('resolution');
+                    }}
+                    className="flex-1 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg font-bold uppercase tracking-wider transition-colors"
+                  >
+                    Authorize & Apply
+                  </button>
+                  <button
+                    onClick={() => setProposal(null)}
+                    className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg font-bold uppercase tracking-wider transition-colors"
+                  >
+                    Discard
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
         {/* Integrity & Status Badge */}
         <div className="p-3 bg-slate-950 rounded-xl border border-slate-800 space-y-2">
           <div className="text-[10px] uppercase text-slate-500 font-bold tracking-wider">DOM & Script Integrity</div>
@@ -119,6 +244,7 @@ export const Workbench: React.FC<WorkbenchProps> = ({ payload }) => {
             </div>
           )}
         </div>
+        )}
       </div>
     </div>
   );
