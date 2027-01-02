@@ -612,6 +612,65 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           }
           return opts.limit ? res.slice(0, opts.limit) : res;
         },
+        mountShader(canvasOrId, mode = 'aurora') {
+          const c = typeof canvasOrId === 'string' ? document.getElementById(canvasOrId) : canvasOrId;
+          if (!c) return null;
+          const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+          if (!gl) return null;
+          const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
+          const fs = 'precision mediump float;uniform float t;uniform vec2 r;uniform float u_val;
+void main(){vec2 uv=(gl_FragCoord.xy*2.-r)/min(r.x,r.y);for(float i=1.;i<5.;i++){uv.x+=0.35/i*sin(i*3.0*uv.y+t*(0.8+u_val*0.5)+i);uv.y+=0.35/i*cos(i*3.0*uv.x+t*(0.7+u_val*0.5)+i);}float glow=abs(sin(uv.x+uv.y+t*0.5));vec3 col=mix(vec3(0.12,0.16,0.45),vec3(0.38,0.42,0.98),glow);col=mix(col,vec3(0.06,0.72,0.55),clamp(u_val*0.6,0.,0.85)*sin(uv.y*2.+t));gl_FragColor=vec4(col*0.85,1.);}';
+          const compile = (type, src) => {
+            const sh = gl.createShader(type);
+            gl.shaderSource(sh, src);
+            gl.compileShader(sh);
+            return sh;
+          };
+          const prog = gl.createProgram();
+          gl.attachShader(prog, compile(gl.VERTEX_SHADER, vs));
+          gl.attachShader(prog, compile(gl.FRAGMENT_SHADER, fs));
+          gl.linkProgram(prog);
+          gl.useProgram(prog);
+          const buf = gl.createBuffer();
+          gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1,1,-1,-1,1,1,1]), gl.STATIC_DRAW);
+          const loc = gl.getAttribLocation(prog, 'p');
+          gl.enableVertexAttribArray(loc);
+          gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+          const uT = gl.getUniformLocation(prog, 't');
+          const uR = gl.getUniformLocation(prog, 'r');
+          const uV = gl.getUniformLocation(prog, 'u_val');
+          let alive = true, start = performance.now();
+          const frame = (now) => {
+            if (!alive || !document.body.contains(c)) return;
+            const w = c.clientWidth || 400, h = c.clientHeight || 180;
+            if (c.width !== w || c.height !== h) { c.width = w; c.height = h; gl.viewport(0, 0, w, h); }
+            gl.uniform1f(uT, (now - start) * 0.001);
+            gl.uniform2f(uR, w, h);
+            const dyn = Number(this.state.intensity ?? this.state.energy ?? this.state.rate ?? 0.5);
+            gl.uniform1f(uV, isNaN(dyn) ? 0.5 : Math.max(0.1, Math.min(2.0, dyn)));
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+            requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+          return () => { alive = false; };
+        },
+        async packageRelease(appName = 'PortalForge-App') {
+          const raw = document.documentElement.outerHTML;
+          let sha256 = 'local-unhashed';
+          try {
+            if (crypto?.subtle) {
+              const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+              sha256 = Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+            }
+          } catch {}
+          const banner = '<!-- PORTALFORGE VERIFIED RELEASE | App: ' + appName + ' | SHA-256: ' + sha256 + ' | Built: ' + new Date().toISOString() + ' -->\n';
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([banner + raw], { type: 'text/html' }));
+          a.download = appName.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '-release.html';
+          a.click();
+          return { appName, sha256 };
+        },
         runWorker(computeFn, payload) {
           return new Promise((resolve, reject) => {
             try {
