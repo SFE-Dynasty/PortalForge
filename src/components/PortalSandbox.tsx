@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { RefreshCw, X, MessageSquare, Send, Wrench, ChevronUp, ChevronDown, Maximize2, Minimize2, Trash2, Pin, Download, FileUp, Zap, Search } from 'lucide-react';
 import { engine } from '../services/Engine';
+import { useStore } from '../store/useStore';
 
 interface PortalSandboxProps {
   content: string;
@@ -54,6 +55,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
   const [chatInput, setChatInput] = useState('');
   const [forgingChars, setForgingChars] = useState<number | null>(null);
   const [renderKey, setRenderKey] = useState(0);
+  const activeChamber = useStore(state => state.activeChamber);
   const [pins, setPins] = useState<{ id: string; name: string; html: string }[]>([]);
   const [droppedFileContent, setDroppedFileContent] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -150,10 +152,28 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     return () => window.removeEventListener('message', handleMessage);
   }, [onRuntimeError, currentHtml]);
 
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('pf_pins_' + activeChamber);
+      setPins(saved ? JSON.parse(saved) : []);
+    } catch {
+      setPins([]);
+    }
+  }, [activeChamber]);
+
   const handlePinSnapshot = () => {
     const pinName = `v${pins.length + 1}`;
     if (pins.some(p => p.html === currentHtml)) return;
-    setPins(prev => [...prev, { id: `pin_${Date.now()}`, name: pinName, html: currentHtml }]);
+    const next = [...pins, { id: `pin_${Date.now()}`, name: pinName, html: currentHtml }];
+    setPins(next);
+    try { localStorage.setItem('pf_pins_' + activeChamber, JSON.stringify(next)); } catch {}
+  };
+
+  const handleRemovePin = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    const next = pins.filter(p => p.id !== id);
+    setPins(next);
+    try { localStorage.setItem('pf_pins_' + activeChamber, JSON.stringify(next)); } catch {}
   };
 
   const handleExportSnapshot = () => {
@@ -495,14 +515,22 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
           {pins.length > 0 && (
             <div className="flex items-center gap-1 ml-4">
               {pins.map(p => (
-                <button
-                  key={p.id}
-                  onClick={() => { setCurrentHtml(p.html); setRenderKey(k => k + 1); }}
-                  className="px-2 py-0.5 bg-indigo-950 border border-indigo-500/40 text-indigo-300 rounded text-[10px] hover:bg-indigo-900 transition-colors"
-                  title="Restore Snapshot"
-                >
-                  {p.name}
-                </button>
+                <div key={p.id} className="flex items-center gap-0.5 px-2 py-0.5 bg-indigo-950 border border-indigo-500/40 text-indigo-300 rounded text-[10px]">
+                  <button
+                    onClick={() => { setCurrentHtml(p.html); setRenderKey(k => k + 1); }}
+                    className="hover:text-white transition-colors"
+                    title="Restore Snapshot"
+                  >
+                    {p.name}
+                  </button>
+                  <button
+                    onClick={(e) => handleRemovePin(p.id, e)}
+                    className="ml-1 text-indigo-400/70 hover:text-red-400 transition-colors"
+                    title="Delete Snapshot"
+                  >
+                    ×
+                  </button>
+                </div>
               ))}
             </div>
           )}
