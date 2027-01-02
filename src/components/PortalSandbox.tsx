@@ -373,7 +373,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
     </style>
   </head>
   <body class="bg-slate-950 text-slate-200 min-h-screen w-full">
-    ${(currentHtml || '').replace(/<\/script>/gi, '<\\/script>')}
+    ${(currentHtml || '')}
     
     <!-- window.PF Intelligent Kernel Runtime -->
     <script>
@@ -564,7 +564,7 @@ export const PortalSandbox: React.FC<PortalSandboxProps> = ({ content, onRuntime
               card._pfUniBound = true;
               if (!card.style.cursor) card.style.cursor = 'pointer';
               card.addEventListener('click', (e) => {
-                if ((e.target as HTMLElement)?.closest('input, select, textarea, button, a')) return;
+                if (e.target && e.target.closest && e.target.closest('input, select, textarea, button, a')) return;
                 if (card.hasAttribute('data-pf-trigger') || card.hasAttribute('data-pf-expand')) return;
                 const wasActive = card.classList.contains('active');
                 cards.forEach(c => c.classList.remove('active'));
